@@ -1,0 +1,366 @@
+{{define "album"}}{{template "head" .Hero.Title}}
+{{$h := .Hero}}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/ui/">Downloads</a> <span aria-hidden="true">›</span> {{$h.Title}}</nav>
+<div class="album-hero dl-album">
+  <div class="hero-cover">{{template "cover" .Cover}}</div>
+  <div class="hero-info">
+    <p class="eyebrow">Download · Deezer {{.Album.ID}}</p>
+    <h1>{{$h.Title}}</h1>
+    {{with $h.Artist}}<p class="hero-artist">{{.}}</p>{{end}}
+    <p class="muted hero-meta">{{with $h.Year}}{{.}} · {{end}}{{with $h.Tracks}}{{plural . "track"}}{{end}}{{with $h.Genre}} · {{.}}{{end}}
+      · <a href="/ui/log?album={{.Album.ID}}">History</a> · <a href="https://www.deezer.com/album/{{.Album.ID}}" target="_blank" rel="noopener">Deezer ↗</a></p>
+    {{with .Tags.Placement}}{{if .Library}}{{if .Error}}{{else if .Placement.Destination}}
+    <p class="ok-panel">✓ Ready: goes to <code>{{.Placement.Destination}}</code></p>
+    {{else if .Placement.Problems}}
+    <p class="warn-panel">{{plural (len .Placement.Problems) "thing"}} to fix before it can be moved: {{index .Placement.Problems 0}}{{if gt (len .Placement.Problems) 1}}, …{{end}}</p>
+    {{end}}{{end}}{{end}}
+    <ol class="dl-steps">
+      <li><a href="#tags">Check the tags</a> <span class="muted">— or fill them from MusicBrainz</span></li>
+      <li><a href="#cover">Check the cover</a></li>
+      <li><a href="#placement">Move it into the library</a></li>
+    </ol>
+  </div>
+</div>
+{{template "musicbrainz" .MB}}
+<h2 class="dl-section-title" id="tags-title">Tags</h2>
+{{template "tags" .Tags}}
+{{template "foot"}}{{end}}
+
+{{define "tags"}}
+<section id="tags" class="wide">
+  {{if .Error}}{{template "error" .Error}}{{else}}
+
+  {{with .NonUniform}}
+  <div class="notice" role="note">
+    <strong>Not uniform across the album</strong>
+    <ul>
+      {{range $c := .}}
+      <li>{{$c.Label}}:
+        {{range $i, $v := $c.Values}}{{if $i}}, {{end}}<button type="button" class="chip" data-apply data-col="{{$c.Tag}}" data-value="{{$v.Value}}"
+          title="Use for all tracks">{{if $v.Value}}“{{$v.Value}}”{{else}}<em>empty</em>{{end}}</button> ({{plural $v.Count "track"}}){{end}}
+      </li>
+      {{end}}
+    </ul>
+    <p class="hint">Highlighted cells differ from the most common value. Click a value, or the ⇣ button in a cell,
+      to use it for every track. Nothing is written until you save.</p>
+  </div>
+  {{end}}
+
+  {{with .AlbumArtist}}
+  <div class="notice album-artist-hint" role="note">
+    <p><strong>No album artist.</strong> {{if eq .Count .Total}}Every track is{{else}}{{.Count}} of {{.Total}} tracks are{{end}} by <strong>{{.Name}}</strong>;
+      players group an album's tracks by its album artist.</p>
+    <button type="button" class="fix" data-apply-tags='{{json (dict "ALBUMARTIST" .Name)}}'>Set album artist to {{.Name}}</button>
+    <span class="hint">Fills the column; nothing is written until you save.</span>
+  </div>
+  {{end}}
+
+  <form hx-patch="{{.SaveURL}}" hx-target="#tags" hx-swap="outerHTML">
+    <p class="hint">Number, title and artist are per track (e.g. “Bonobo feat. Andreya Triana”); every other column applies to the whole album.
+      Files are named “01 - Album artist - Title.flac”. Clear a column to remove its tag; several values of a tag show joined with “;”.</p>
+    <div class="table-wrap">
+      <table class="tracks-table">
+        <thead>
+          <tr>
+            <th class="num">#</th>
+            <th>Title</th>
+            {{range .Columns}}
+            <th data-col="{{.Tag}}"{{if not .Uniform}} class="varies{{if .Expected}} expected{{end}}" title="{{len .Values}} different values{{if .Expected}}, which is fine: they differ only by featured artists, or an album artist is set{{end}}"{{end}}>
+              {{.Label}}{{if not .Uniform}} <span class="badge">varies</span>{{end}}
+              <button type="button" class="reset" data-reset data-col="{{.Tag}}" title="Undo changes to this column"
+                aria-label="Undo changes to {{.Label}}">↺</button>
+            </th>
+            {{end}}
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Rows}}
+          <tr>
+            <td class="num">{{with .Disc}}<span class="disc">{{.}}-</span>{{end}}<input name="number" value="{{.Number}}" data-orig="{{.Number}}"
+                inputmode="numeric" pattern="[1-9][0-9]{0,3}" required style="--w: 4ch" aria-label="Track number of {{.Title}}"><input type="hidden" name="file" value="{{.File}}"></td>
+            <td class="title"><input name="title" value="{{.Title}}" data-orig="{{.Title}}" required
+              style="--w: {{$.TitleWidth}}ch"
+              aria-label="Title of track {{.Number}}"></td>
+            {{range .Cells}}
+            <td class="cell">
+              <input name="tag.{{.Tag}}" value="{{.Value}}" data-col="{{.Tag}}" data-orig="{{.Value}}"
+                style="--w: {{.Width}}ch"{{if and (eq .Tag "GENRE") $.Genres}} list="genres" autocomplete="off"{{else if and (or (eq .Tag "ALBUMARTIST") (eq .Tag "ARTIST")) $.Genres}} list="artists" autocomplete="off"{{end}}
+                {{if .PerTrack}}data-per-track{{end}} {{if .Odd}}data-odd class="odd"{{end}} placeholder="—"
+                aria-label="{{.Tag}} ({{if .PerTrack}}this track{{else}}whole album{{end}})">
+              {{if $.Varies .Tag}}<button type="button" class="apply" data-apply data-col="{{.Tag}}"
+                title="Use this value for all tracks" aria-label="Use this {{.Tag}} for all tracks">⇣</button>{{end}}
+            </td>
+            {{end}}
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+
+    <details>
+      <summary>Other album tag</summary>
+      <div class="row">
+        <label>Tag <input name="custom_name" placeholder="e.g. COPYRIGHT" pattern="[A-Za-z0-9_]+"></label>
+        <label>Value <input name="custom_value"></label>
+      </div>
+    </details>
+
+    {{with .Genres}}
+    <datalist id="genres">{{range .}}<option value="{{.}}">{{end}}</datalist>
+    {{end}}
+
+    <div class="row actions">
+      <button>Save</button>
+      <a href="{{.DiscardURL}}">Discard changes</a>
+    </div>
+    {{with .Message}}<p class="ok" role="status">{{.}}</p>{{end}}
+    {{with .Rescan}}{{template "library-status" .}}{{end}}
+    <div id="tags-error"></div>
+  </form>
+
+  {{if not .LibraryPath}}{{template "placement" .Placement}}{{end}}
+  {{end}}
+</section>
+{{end}}
+
+{{define "placement"}}
+{{/* Refreshed with the table's current values whenever a cell changes. */}}
+<section id="placement" class="placement" hx-get="/ui/albums/{{.Album.ID}}/placement"
+  hx-trigger="tagschange delay:300ms from:body" hx-include="#tags form" hx-swap="outerHTML">
+  <h2>Move to library</h2>
+  {{if not .Library}}
+    <p class="hint">Set <code>libraryDir</code> in the config to move albums into your library.</p>
+  {{else if .Error}}
+    {{template "error" .Error}}
+  {{else}}
+  {{$p := .Placement}}
+  <datalist id="artists">{{range .Artists}}<option value="{{.}}">{{end}}</datalist>
+
+  <div class="path" aria-label="Destination">
+    <span class="root" title="{{.Library}}">{{base .Library}}</span><span class="sep">/</span>
+    <button type="button" class="seg is-{{.GenreState}}" data-focus-col="GENRE" title="Edit Genre">{{with $p.Genre}}{{.}}{{else}}Genre?{{end}}</button><span class="sep">/</span>
+    <button type="button" class="seg is-{{.ArtistState}}" data-focus-col="{{$p.ArtistTag}}" title="Edit {{if eq $p.ArtistTag "ARTIST"}}Artist{{else}}Album artist{{end}}">{{with $p.Artist}}{{.}}{{else}}Artist?{{end}}</button><span class="sep">/</span>
+    <button type="button" class="seg is-{{.FolderState}}" data-focus-col="{{if $p.Year}}ALBUM{{else}}DATE{{end}}" title="Edit Year and Album">{{with $p.Year}}{{.}}{{else}}Year?{{end}} - {{with $p.Album}}{{.}}{{else}}Album?{{end}}</button>
+  </div>
+  <p class="legend"><span class="seg is-exists">exists</span> <span class="seg is-new">will be created</span> <span class="seg is-fix">needs a fix</span> <span class="seg is-missing">missing</span>
+    <span class="hint">Click a part to edit it in the table.</span></p>
+
+  {{with .Filings}}
+  <div class="notice filing" role="note">
+    {{if eq (len .) 1}}{{with index . 0}}
+    <p><strong>{{.Filing.Artist}}</strong> is already filed under <strong>{{.Filing.Genre}}</strong>{{with .Filing.Albums}} <span class="muted">({{brief .}})</span>{{end}}.</p>
+    <button type="button" class="fix" data-apply-tags="{{json .Tags}}">Use {{.Filing.Genre}}</button>
+    {{end}}{{else}}
+    <p><strong>{{$p.Artist}}</strong> is filed under {{len .}} genres. They may be different artists with the same name: which one is this?</p>
+    <ul class="filings">{{range .}}
+      <li><button type="button" class="fix" data-apply-tags="{{json .Tags}}">{{.Filing.Genre}}</button>
+        {{if ne .Filing.Artist $p.Artist}}as “{{.Filing.Artist}}” {{end}}<span class="muted">{{with .Filing.Albums}}{{brief .}}{{else}}no albums yet{{end}}</span></li>
+    {{end}}</ul>
+    {{if $p.Genre}}<p class="hint">If it is none of them, keep {{$p.Genre}}; a new folder will be created there.</p>{{end}}
+    {{end}}
+  </div>
+  {{end}}
+
+  <div class="pick">
+    <span class="pick-label">Genre</span>
+    <div class="chips">
+      {{range .Genres}}
+      <button type="button" class="pick-chip{{if .Selected}} selected{{end}}" data-apply-tags="{{json (dict "GENRE" .Name)}}"
+        {{if .HasArtist}}title="{{$p.Artist}} has a folder here"{{end}}>{{.Name}} <span class="count">{{.Artists}}</span>{{if .HasArtist}} <span class="star" aria-label="artist filed here">★</span>{{end}}</button>
+      {{else}}<span class="hint">The library has no genre folders yet.</span>{{end}}
+    </div>
+  </div>
+  <div class="pick">
+    <span class="pick-label">Artist</span>
+    <div>
+      {{if $p.ArtistExists}}
+        <p class="good">✓ {{$p.Artist}} has a folder in {{$p.Genre}}.</p>
+      {{else if $p.SimilarArtists}}
+        <p>Not in {{$p.Genre}} yet. Did you mean:</p>
+        <div class="chips">{{range $p.SimilarArtists}}<button type="button" class="pick-chip" data-apply-tags="{{json ($p.ArtistFix .)}}">{{.}}</button>{{end}}</div>
+      {{else if and $p.Artist $p.Genre}}
+        <p class="muted">{{$p.Artist}} is new in {{$p.Genre}}; its folder will be created.</p>
+      {{end}}
+      {{with .AlbumFolders}}
+      <ul class="folders">{{range .}}<li{{if .New}} class="new"{{end}}>{{.Name}}{{if .New}} <span class="badge">new</span>{{end}}</li>{{end}}</ul>
+      {{end}}
+    </div>
+  </div>
+
+  {{with $p.Problems}}
+  <ul class="problems">{{range .}}<li>{{.}}</li>{{end}}</ul>
+  {{end}}
+  {{if .Fixes}}
+  <div class="suggestions">
+    {{range .Fixes}}<button type="button" class="fix" data-apply-tags="{{json .Tags}}">{{.Message}}</button>{{end}}
+    {{with $.FixAll}}<button type="button" class="fix all" data-apply-tags="{{json .}}">Fix all</button>{{end}}
+  </div>
+  {{end}}
+
+  <details class="renames">
+    <summary>{{with $p.Renames}}{{plural (len .) "file"}} will be renamed{{else}}File names already follow “01 - Artist - Title.flac”{{end}}</summary>
+    {{with $p.Renames}}
+    <table>{{range .}}<tr><td>{{base .From}}</td><td aria-hidden="true">→</td><td>{{base .To}}</td></tr>{{end}}</table>
+    {{end}}
+  </details>
+
+  {{if $.Dirty}}<p class="hint warn">You have unsaved changes. Albums are moved by their saved tags, so save first.</p>{{end}}
+
+  <div class="row actions">
+    <button hx-post="/ui/albums/{{$.Album.ID}}/move" hx-target="#tags" hx-swap="outerHTML"
+      hx-disabled-elt="this" hx-indicator="#move-progress"
+      hx-confirm="Move this album to {{$.Library}}/{{$p.Destination}}? It will no longer be in taki's downloads."
+      {{if or $.Dirty $p.Problems}}disabled{{end}}>Move to library</button>
+    <span id="move-progress" class="htmx-indicator muted">Testing every file and moving…</span>
+  </div>
+  {{end}}
+  <div id="placement-error"></div>
+</section>
+{{end}}
+
+{{define "moved"}}
+<section id="tags">
+  <p class="ok" role="status">Moved to <code>{{.Library}}/{{.Destination}}</code>.</p>
+  <p class="hint">Every file passed <code>flac --test</code> before the move. The album is no longer in taki's downloads.</p>
+  <p><a href="/ui/">Back to downloads</a></p>
+</section>
+{{end}}
+
+{{define "cover"}}
+<section id="cover" class="dl-cover">
+  {{if .Error}}{{template "error" .Error}}{{else}}
+  <div class="hero-art">
+    {{with .Covers}}{{with index . 0}}<a class="zoomable" href="/albums/{{$.Album.ID}}/covers/{{.ID}}" data-zoom
+      data-size="{{coverInfo .Width .Height .Size .MIME}}" data-caption="Album cover · {{coverInfo .Width .Height .Size .MIME}}"><img src="/albums/{{$.Album.ID}}/covers/{{.ID}}" alt="Album cover"></a>{{end}}{{else}}<span class="no-art" style="--hue: 220" aria-hidden="true">♪</span>{{end}}
+  </div>
+  {{if .Uniform}}{{with index .Covers 0}}
+  <p class="cover-info"><span class="good">✓ Same on all {{plural (len .Tracks) "track"}}</span><br>
+    <span class="muted">{{.Width}}×{{.Height}} {{upper (trim .MIME "image/")}} · {{bytes .Size}}</span></p>
+  {{if ne .Width .Height}}<p class="hint warn">Not square; most players expect square covers.</p>{{end}}
+  {{end}}{{else}}
+  <div class="cover-problem" role="note">
+    <strong>{{if not .Covers}}No cover yet{{else}}The cover differs between tracks{{end}}</strong>
+    {{if gt (len .Covers) 1}}
+    <div class="cover-variants">
+      {{range .Covers}}
+      <figure>
+        <a class="zoomable" href="/albums/{{$.Album.ID}}/covers/{{.ID}}" data-zoom data-size="{{coverInfo .Width .Height .Size .MIME}}"
+          data-caption="Cover of tracks {{tracks .Tracks}} · {{coverInfo .Width .Height .Size .MIME}}"><img src="/albums/{{$.Album.ID}}/covers/{{.ID}}" alt="Cover of tracks {{tracks .Tracks}}" width="88" height="88"></a>
+        <figcaption><span class="muted">{{plural (len .Tracks) "track"}} · {{.Width}}×{{.Height}}</span></figcaption>
+        <button type="button" class="fix" hx-post="/ui/albums/{{$.Album.ID}}/cover/use" hx-vals='{"cover": "{{.ID}}"}'
+          hx-target="#cover" hx-swap="outerHTML" hx-disabled-elt="this">Use for all</button>
+      </figure>
+      {{end}}
+    </div>
+    {{end}}
+    {{with .Without}}<p class="muted">No cover on {{plural (len .) "track"}}: {{tracks .}}</p>{{end}}
+  </div>
+  {{end}}
+
+  <details class="cover-replace"{{if not .Covers}} open{{end}}>
+    <summary>{{if .Covers}}Replace the cover{{else}}Add a cover{{end}}</summary>
+    <form class="cover-upload library-cover-upload" hx-post="/ui/albums/{{.Album.ID}}/cover" hx-encoding="multipart/form-data"
+      hx-target="#cover" hx-swap="outerHTML" hx-disabled-elt="find button" hx-indicator="#cover-progress">
+      <input type="file" name="cover" accept="image/jpeg,image/png" required data-cover-preview aria-label="Cover image">
+      <div class="cover-preview" hidden>
+        <img alt="Chosen image" width="96" height="96">
+        <span class="muted"></span>
+      </div>
+      <button>Set on all tracks</button>
+      <span id="cover-progress" class="htmx-indicator muted">Writing and testing every file…</span>
+      <p class="hint">JPEG or PNG, at least 100×100, up to 10 MB. It replaces every picture embedded in the tracks.</p>
+    </form>
+  </details>
+  {{if .OfferDeezer}}<div hx-get="/ui/albums/{{.Album.ID}}/deezer-cover" hx-trigger="load" hx-swap="outerHTML"></div>{{end}}
+  {{with .Message}}<p class="ok" role="status">{{.}}</p>{{end}}
+  <div id="cover-error"></div>
+  {{end}}
+</section>
+{{end}}
+
+{{define "deezer-cover-offer"}}
+{{if .Offer.Album.CoverXL}}
+<div class="deezer-offer">
+  <a class="zoomable" href="{{.Offer.Album.CoverXL}}" target="_blank" rel="noopener" data-zoom data-size="Deezer · 1000×1000"
+    data-caption="Deezer's cover{{with .Offer.Album.Title}} of {{.}}{{end}} · 1000×1000" title="Show it in full size"><img src="{{.Offer.Album.Cover}}" alt="Deezer's cover" width="56" height="56"></a>
+  <div>
+    <p><strong>Deezer has this cover</strong> <span class="muted">1000×1000</span></p>
+    <button type="button" class="fix" hx-post="{{.Post}}"{{with .Path}} hx-vals='{{json (dict "path" .)}}'{{end}} hx-target="{{.Target}}" hx-swap="{{.Swap}}"
+      hx-disabled-elt="this" hx-indicator="#deezer-cover-progress" hx-confirm="Use Deezer's 1000×1000 cover for every track, and as the cover file?">Use Deezer's cover</button>
+    <span id="deezer-cover-progress" class="htmx-indicator muted">Fetching, writing and testing…</span>
+  </div>
+</div>
+{{else}}<p class="muted deezer-offer-missing">{{.Missing}}</p>{{end}}
+{{end}}
+
+{{define "musicbrainz"}}
+<section id="musicbrainz" class="mb">
+  <div class="mb-head">
+    <h2>MusicBrainz</h2>
+    {{if .Enabled}}
+    <button type="button" class="{{if .Loaded}}link{{else}}secondary-accent{{end}}" hx-get="/ui/albums/{{.Album.ID}}/musicbrainz"
+      hx-target="#musicbrainz" hx-swap="outerHTML" hx-disabled-elt="this" hx-indicator="#mb-progress">{{if .Loaded}}Look up again{{else}}Look up{{end}}</button>
+    <span id="mb-progress" class="htmx-indicator muted">Asking MusicBrainz… this takes a few seconds.</span>
+    {{end}}
+  </div>
+  {{if not .Enabled}}
+    <p class="hint">Set <code>musicbrainzContact</code> in the config to look albums up on MusicBrainz.</p>
+  {{else if .Error}}
+    {{template "error" .Error}}
+  {{else if not .Loaded}}
+    <p class="hint">Finds this album on MusicBrainz by its tracks' ISRCs and proposes album details, track titles and numbers.
+      You choose what to take; it goes into the table below, and nothing is written until you save.</p>
+  {{else}}
+    {{range $i, $c := .Candidates}}
+    <details class="mb-candidate"{{if eq $i 0}} open{{end}}>
+      <summary>
+        <strong>{{$c.Title}}</strong> — {{$c.Artist}}
+        <span class="muted">· {{with $c.Date}}{{.}}{{else}}no date{{end}}{{with $c.Country}} {{.}}{{end}}{{with $c.Format}} · {{.}}{{end}}{{with $c.Label}} · {{.}}{{end}} · {{plural $c.TrackCount "track"}}</span>
+        <span class="badge">{{$c.Matched}}/{{len $c.Tracks}} {{if eq $c.MatchedBy "isrc"}}by ISRC{{else}}by name{{end}}</span>
+        <a href="{{$c.URL}}" target="_blank" rel="noopener">open ↗</a>
+      </summary>
+
+      {{if or $c.Rows $c.Tracks}}
+      <table class="mb-diff">
+        <thead><tr><th><span class="visually-hidden">Take</span></th><th></th><th>Now</th><th>MusicBrainz</th></tr></thead>
+        <tbody>
+          {{range $c.Rows}}
+          <tr>
+            <td><input type="checkbox" data-mb data-kind="tag" data-tag="{{.Tag}}" data-value="{{.New}}"{{if .Checked}} checked{{end}} aria-label="Take {{.Label}}"></td>
+            <th scope="row">{{.Label}}</th>
+            <td class="now"><s>{{with .Now}}{{.}}{{else}}<em>empty</em>{{end}}</s></td>
+            <td class="new">{{.New}}</td>
+          </tr>
+          {{end}}
+          {{range $c.Tracks}}
+          <tr>
+            <td>{{if or .TitleDiff .NumberDiff}}<input type="checkbox" data-mb data-kind="track" data-file="{{.File}}"
+              {{if .TitleDiff}}data-title="{{.NewTitle}}"{{end}} {{if .NumberDiff}}data-number="{{.NewNumber}}"{{end}} checked
+              aria-label="Take {{if .TitleDiff}}the title{{end}}{{if and .TitleDiff .NumberDiff}} and {{end}}{{if .NumberDiff}}the number{{end}} of track {{.Number}}">{{end}}</td>
+            <th scope="row">Track {{.Number}}</th>
+            <td class="now">{{if .NumberDiff}}<s>#{{.NowNumber}}</s> {{end}}{{if .TitleDiff}}<s>{{.NowTitle}}</s>{{else}}{{.NowTitle}}{{end}}</td>
+            <td class="new">{{if .NumberDiff}}#{{.NewNumber}} {{end}}{{.NewTitle}}{{with .LengthDiff}} <span class="length-diff" title="Length on MusicBrainz minus the file's; a large difference suggests a different version">({{.}})</span>{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+      {{else}}
+      <p class="good">✓ Everything already matches this release.</p>
+      {{end}}
+      {{if $c.Same}}<p class="hint">{{plural $c.Same "other field"}} already match{{if eq $c.Same 1}}es{{end}}.</p>{{end}}
+      {{with $c.Genres}}<p class="hint">MusicBrainz genres, most voted first: {{join . ", "}}.</p>{{end}}
+      {{with $c.Unmatched}}<p class="hint warn">Not on this release: {{join . ", "}}.</p>{{end}}
+      {{range $c.Notes}}<p class="hint">{{.}}</p>{{end}}
+      {{if or $c.Rows $c.Tracks}}
+      <div class="row actions">
+        <button type="button" data-mb-fill>Fill the table with the selected values</button>
+        <span class="mb-filled ok" role="status"></span>
+      </div>
+      {{end}}
+    </details>
+    {{else}}
+    <p>No matching release found on MusicBrainz.</p>
+    {{end}}
+  {{end}}
+</section>
+{{end}}

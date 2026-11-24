@@ -1,0 +1,156 @@
+package ui
+
+import (
+	"context"
+	"hash/fnv"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/soerenschneider/taki/internal/app"
+)
+
+// jobView is a download job as the downloads page shows it: named by its
+// album once it is downloaded, with its cover.
+type jobView struct {
+	app.Job
+	Art downloadArt
+	// Problem is why a failed job failed, in godeez's own words when its
+	// output says so; Error has the whole message.
+	Problem string
+	// Gone is set when a finished download is no longer among the
+	// downloads, e.g. after a move into the library.
+	Gone bool
+}
+
+// downloadArt is a downloaded album as a card: godeez names its folder
+// "<artist> - <album>".
+type downloadArt struct {
+	ID, Dir, Artist, Title string
+	Cover                  string // URL; empty when there is none
+	Initial                string
+	Hue                    int
+}
+
+// Started is when the job started running, or was queued.
+func (v jobView) Started() time.Time {
+	if v.StartedAt != nil {
+		return *v.StartedAt
+	}
+	return v.CreatedAt
+}
+
+func (u *UI) jobView(ctx context.Context, j app.Job) jobView {
+	// The job's own names, from Deezer or its folder, until the album is
+	// in the downloads; then the folder and the tracks' cover.
+	v := jobView{Job: j, Art: downloadArt{ID: j.AlbumID, Title: j.Title, Artist: j.Artist, Cover: j.Cover}}
+	if v.Art.Title == "" && j.Dir != "" {
+		v.Art.Title = j.Dir
+		if artist, title, ok := strings.Cut(j.Dir, " - "); ok {
+			v.Art.Artist, v.Art.Title = artist, title
+		}
+	}
+	if v.Art.Title == "" {
+		v.Art.Title = "Deezer album " + j.AlbumID
+	}
+	_, v.Art.Hue = initialAndHue(j.AlbumID, "")
+	v.Art.Initial = "♪"
+	if j.Status == app.Succeeded {
+		if album, err := u.app.Album(j.AlbumID); err == nil {
+			art := u.downloadArt(ctx, album)
+			if art.Cover == "" {
+				art.Cover = v.Art.Cover
+			}
+			v.Art = art
+		} else {
+			v.Gone = true
+		}
+	}
+	if j.Status == app.Failed {
+		v.Problem = jobProblem(j)
+	}
+	return v
+}
+
+// downloadArt describes a downloaded album, with the cover most of its
+// tracks carry.
+func (u *UI) downloadArt(ctx context.Context, album app.Album) downloadArt {
+	a := downloadArt{ID: album.ID, Dir: album.Dir, Title: album.Dir}
+	if artist, title, ok := strings.Cut(album.Dir, " - "); ok {
+		a.Artist, a.Title = artist, title
+	}
+	if covers, _, err := u.app.Covers(ctx, album.ID); err == nil && len(covers) > 0 {
+		a.Cover = "/albums/" + album.ID + "/covers/" + covers[0].ID
+	}
+	a.Initial, a.Hue = initialAndHue(a.Title, a.Artist)
+	return a
+}
+
+// initialAndHue are the letter and color of a placeholder cover.
+func initialAndHue(title, artist string) (string, int) {
+	initial := ""
+	for _, r := range title {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			initial = strings.ToUpper(string(r))
+			break
+		}
+	}
+	h := fnv.New32a()
+	h.Write([]byte(artist + "/" + title))
+	return initial, int(h.Sum32() % 360)
+}
+
+// jobProblem picks the line of godeez's output that says what went wrong,
+// as "godeez … exit status 1" says little.
+func jobProblem(j app.Job) string {
+	lines := strings.Split(j.Output, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := strings.TrimSpace(lines[i])
+		lower := strings.ToLower(l)
+		if strings.HasPrefix(lower, "failed:") {
+			continue // the summary's count, e.g. "Failed: 0"
+		}
+		if strings.HasPrefix(lower, "error") || strings.Contains(lower, "failed") {
+			return strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(l, "Error:"), "error:"))
+		}
+	}
+	return j.Error
+}
+
+// downloadHero is the head of a downloaded album's page, from its saved
+// tags: those of the first track, as album tags are normally the same on
+// every track.
+type downloadHero struct {
+	Title, Artist, Year, Genre string
+	Tracks                     int
+}
+
+func (u *UI) downloadHero(ctx context.Context, album app.Album) downloadHero {
+	h := downloadHero{Title: album.Dir}
+	if artist, title, ok := strings.Cut(album.Dir, " - "); ok {
+		h.Artist, h.Title = artist, title
+	}
+	tracks, err := u.app.Tracks(ctx, album.ID)
+	if err != nil || len(tracks) == 0 {
+		return h
+	}
+	t := tracks[0]
+	h.Tracks = len(tracks)
+	if v := t.Tag("ALBUM"); v != "" {
+		h.Title = v
+	}
+	if v := t.Tag("ALBUMARTIST"); v != "" {
+		h.Artist = v
+	} else if v := t.Tag("ARTIST"); v != "" {
+		h.Artist = v
+	}
+	if m := yearPattern.FindString(t.Tag("DATE")); m != "" {
+		h.Year = m
+	}
+	h.Genre = t.Tag("GENRE")
+	return h
+}
+
+// yearPattern is the year a date tag starts with.
+var yearPattern = regexp.MustCompile(`^[0-9]{4}`)

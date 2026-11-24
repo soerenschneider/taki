@@ -1,0 +1,2 @@
+# The system user taki runs as: no login, no home.
+u taki - "taki music downloader" /nonexistent /usr/sbin/nologin

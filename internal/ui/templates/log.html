@@ -1,0 +1,84 @@
+{{define "log"}}{{template "head" "Log"}}
+<div class="log-top">
+  <h1>Log</h1>
+  <p class="muted">Everything taki changed, newest first.</p>
+</div>
+
+{{if .AlbumID}}
+<p class="log-filter">Showing only <strong>{{with .Album}}{{.}}{{else}}album {{$.AlbumID}}{{end}}</strong>
+  · <a href="/ui/albums/{{.AlbumID}}">Album page</a> · <a href="/ui/log">Show everything</a></p>
+{{end}}
+<nav class="chips log-kinds" aria-label="Filter">
+  {{range .Kinds}}<a class="pick-chip{{if .Selected}} selected{{end}}" href="{{.URL}}"{{if .Selected}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}
+</nav>
+
+{{with .Error}}{{template "error" .}}{{end}}
+
+{{range .Days}}
+<section class="log-day">
+  <h2>{{.Label}}</h2>
+  <ol class="timeline">
+    {{range .Entries}}
+    <li class="tl-entry{{if .Error}} failed{{else if .Alert}} alert{{end}}{{if .Routine}} routine{{end}}">
+      <time class="tl-time" datetime="{{.Time.Format "2006-01-02T15:04:05Z07:00"}}" title="{{.Time.Format "Mon 2 Jan 2006 15:04:05"}}">{{.Time.Format "15:04"}}</time>
+      <span class="tl-icon icon-{{.Icon}}" aria-hidden="true">{{if or .Error .Alert}}{{template "log-icon" "alert"}}{{else}}{{template "log-icon" .Icon}}{{end}}</span>
+      <div class="tl-body">
+        <p class="tl-title">{{if not .Undoes.IsZero}}<span class="tl-undo-tag">Undo</span> {{end}}<strong>{{.Title}}</strong>{{if .Undone}} <span class="tl-undone">undone</span>{{end}}{{if gt .Count 1}} <span class="tl-count" title="{{range $i, $t := .Times}}{{if $i}}, {{end}}{{$t.Format "15:04"}}{{end}}">{{.Count}}×</span>{{end}}
+          {{- if .Routine}} <span class="muted tl-via">· {{.ViaLabel}}</span>{{end}}</p>
+        {{if .LibraryAlbum}}
+        <p class="tl-album"><span class="tl-where">Library</span> <a href="/ui/library/album?path={{.Album}}">{{.AlbumTitle}}</a> <span class="muted">{{.AlbumSub}}</span></p>
+        {{else if or .AlbumID .Album}}
+        <p class="tl-album"><span class="tl-where">Download</span> {{if .AlbumLink}}<a href="/ui/albums/{{.AlbumID}}">{{or .Album .AlbumID}}</a>{{else}}{{or .Album (printf "Deezer album %s" .AlbumID)}}{{end}}
+          {{- if and .AlbumID (not $.AlbumID)}} <a class="muted tl-filter" href="/ui/log?album={{.AlbumID}}" title="Show only this album's history">history</a>{{end}}</p>
+        {{end}}
+        {{with .MovedTo}}<p class="tl-line">→ <a href="/ui/library/album?path={{.}}">{{.}}</a></p>{{end}}
+        {{with .Error}}<p class="tl-error">{{.}}</p>{{end}}
+        {{with .Lines}}<ul class="tl-lines">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+        {{with .Changes}}
+        <ul class="tl-changes">
+          {{range .}}<li><span class="tl-tag">{{.Label}}</span>
+            {{if .From}}<s>{{.From}}</s> → {{else}}<span class="muted">added</span> {{end}}{{if .To}}<b>{{.To}}</b>{{else}}<span class="muted">removed</span>{{end}}
+            <span class="muted" title="{{join .Files "\n"}}">· {{if eq (len .Files) 1}}<span class="tl-file">{{base (index .Files 0)}}</span><span class="tl-file-count">1 track</span>{{else}}{{plural (len .Files) "track"}}{{end}}</span></li>{{end}}
+        </ul>
+        {{end}}
+        {{with .Renames}}
+        <details class="tl-renames"><summary>{{plural (len .) "file"}} renamed</summary>
+          <table>{{range .}}<tr><td>{{base .From}}</td><td aria-hidden="true">→</td><td>{{base .To}}</td></tr>{{end}}</table>
+        </details>
+        {{end}}
+        {{if not .Undoes.IsZero}}<p class="tl-line muted">Reverts the change of {{.Undoes.Format "2 Jan 15:04"}}</p>{{end}}
+        {{if not .Routine}}<div class="tl-foot">
+          <p class="tl-meta muted">{{.ViaLabel}}{{with .Remote}} from {{.}}{{end}}{{with .JobID}} · job {{.}}{{end}}</p>
+          {{if and .UndoAt (not .Undone)}}<button type="button" class="link tl-undo-button" hx-post="/ui/log/undo" hx-vals='{{json (dict "at" .UndoAt)}}'
+            hx-target="next .tl-undo-result" hx-disabled-elt="this"
+            hx-confirm="Undo “{{.Title}}”{{with .AlbumTitleOrDir}} on {{.}}{{end}}? Only possible while nothing changed the files since.">Undo</button>
+          <span class="tl-undo-result" aria-live="polite"></span>{{end}}
+        </div>{{end}}
+      </div>
+    </li>
+    {{end}}
+  </ol>
+</section>
+{{else}}{{if not .Error}}
+<p class="empty">Nothing logged yet{{if or .AlbumID (ne .Offset 0)}} that matches{{end}}.</p>
+{{end}}{{end}}
+
+{{if or .Newer .Older}}
+<p class="row log-pages">
+  {{with .Newer}}<a href="{{.}}">← Newer</a>{{end}}
+  {{with .Older}}<a href="{{.}}">Older →</a>{{end}}
+</p>
+{{end}}
+{{template "foot"}}{{end}}
+
+{{define "log-icon"}}<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+{{- if eq . "download"}}<path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/>
+{{- else if eq . "tag"}}<path d="M3.5 12.5V4.5a1 1 0 0 1 1-1h8l8 8-9 9z"/><circle cx="8" cy="8" r="1.5"/>
+{{- else if eq . "image"}}<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><circle cx="9" cy="9" r="1.8"/><path d="m20.5 15-5-5-11 10.5"/>
+{{- else if eq . "rename"}}<path d="M14 3.5H6.5a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V8z"/><path d="M14 3.5V8h4.5M9 13h6M9 16.5h4"/>
+{{- else if eq . "move"}}<path d="M3.5 6.5a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><path d="M9 13.5h6m-2.5-2.5 2.5 2.5-2.5 2.5"/>
+{{- else if eq . "rules"}}<path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>
+{{- else if eq . "key"}}<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9m-3 3 3 3m-5-1 2 2"/>
+{{- else if eq . "alert"}}<path d="M12 8v5"/><path d="M12 16.5v.01"/><circle cx="12" cy="12" r="9"/>
+{{- else}}<circle cx="12" cy="12" r="3"/>{{end -}}
+</svg>{{end}}

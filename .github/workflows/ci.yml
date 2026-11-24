@@ -1,0 +1,78 @@
+---
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Read the code, nothing else. Jobs that need more ask for it.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Actions are pinned to the commit of their release, so a moved tag cannot
+# change what runs here.
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+      # metaflac and flac, so the tests that write real files run.
+      - name: Install flac
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends flac
+      - name: Formatting, vet, generated and vendored code
+        run: make fmt-check vet generate-check htmx-check
+      - name: Tests
+        run: go test -race ./...
+      - uses: golangci/golangci-lint-action@v9.3.0
+        with:
+          version: v2.15.0
+
+  build:
+    name: Linux binaries
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0  # for the version from git describe
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: make cross-build checksums
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: taki-linux
+          path: |
+            builds/taki-linux-*
+            builds/checksum.sha256
+          if-no-files-found: error
+
+  docker:
+    name: Container image
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4.4.1
+      # Built to see that it builds; nothing is pushed.
+      - uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: false
+          build-args: VERSION=${{ github.sha }}

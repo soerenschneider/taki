@@ -1,0 +1,159 @@
+{{define "index"}}{{template "head" "Downloads"}}
+<div class="dl-top">
+  <h1>Downloads</h1>
+  <p class="muted">New albums land here first. Review their tags and cover, then move them into your library.</p>
+</div>
+{{if eq .ARL.Source "none"}}
+<p class="banner">No Deezer ARL is configured, so downloads are disabled. <a href="/ui/settings">Set one in the settings.</a></p>
+{{end}}
+
+<section class="dl-box">
+  <form hx-post="/ui/downloads" hx-target="#jobs" hx-swap="afterbegin" hx-indicator="#dl-searching"
+        hx-on:download-queued="this.reset(); document.querySelector('#jobs .empty')?.remove(); document.querySelector('#dl-search').replaceChildren()">
+    <label for="album-input">Search Deezer, or paste an album link or ID</label>
+    <div class="dl-input">
+      <input id="album-input" name="album" required autocomplete="off" placeholder="e.g. Gojira Magma, or https://www.deezer.com/album/302127" data-download-input>
+      <button data-download-button{{if or (eq .ARL.Source "none") .ARLBlocked}} data-blocked{{end}}>Search</button>
+    </div>
+    <span id="dl-searching" class="htmx-indicator muted">Searching Deezer…</span>
+    <div class="dl-options">
+      <label class="toggle"><input type="checkbox" name="genre"{{if .Defaults.Genre}} checked{{end}}> <span>Tag genre</span></label>
+      <label class="toggle"><input type="checkbox" name="bpm"{{if .Defaults.BPM}} checked{{end}}> <span>Tag BPM and key</span></label>
+      <span class="muted dl-note">Lossless FLAC only: a download fails if any track is not available in FLAC, and succeeds once every file passes <code>flac --test</code>.</span>
+    </div>
+    <div id="download-error"></div>
+  </form>
+</section>
+<div id="dl-search" aria-live="polite"></div>
+
+{{template "new-releases" .Releases}}
+
+<section>
+  <h2 class="dl-h2">Jobs</h2>
+  {{template "jobs" .Jobs}}
+</section>
+
+{{template "albums" .Albums}}
+{{template "foot"}}{{end}}
+
+{{define "deezer-search"}}
+<section class="dl-search-results">
+  <div class="nr-head">
+    <h2 class="dl-h2">On Deezer: “{{.Query}}”</h2>
+    <button type="button" class="link" onclick="document.querySelector('#dl-search').replaceChildren()">Close</button>
+  </div>
+  {{with .Artists}}
+  <ul class="artist-hits">
+    {{range .}}<li><a class="artist-hit" href="{{artist .Name}}&amp;id={{.ID}}">
+      <span class="artist-hit-art">{{with .Picture}}<img src="{{.}}" alt="" loading="lazy">{{else}}<span class="no-art" style="--hue: 200" aria-hidden="true">♪</span>{{end}}</span>
+      <span><strong>{{.Name}}</strong><br><span class="muted">{{plural .Albums "album"}} · {{.Fans}} fans</span></span>
+    </a></li>{{end}}
+  </ul>
+  {{end}}
+  {{if .Albums}}
+  <ul class="album-grid search-albums">
+    {{range .Albums}}<li>
+      <div class="album-card release-card is-{{.Status}}">
+        <a class="art" href="{{.Link}}" target="_blank" rel="noopener" title="Open on Deezer">{{with .Cover}}<img src="{{.}}" alt="" loading="lazy" decoding="async">{{else}}<span class="no-art" style="--hue: 30" aria-hidden="true">♪</span>{{end}}</a>
+        <span class="album-title">{{.Title}}</span>
+        <span class="album-sub"><a href="{{artist .Artist.Name}}&amp;id={{.Artist.ID}}">{{.Artist.Name}}</a>{{with .Tracks}} · {{plural . "track"}}{{end}}{{if eq .RecordType "ep"}} · EP{{else if eq .RecordType "single"}} · Single{{else if eq .RecordType "compile"}} · Compilation{{end}}</span>
+        <span class="release-state">{{template "release-state" .}}</span>
+      </div>
+    </li>{{end}}
+  </ul>
+  {{else}}<p class="empty">No albums found.</p>{{end}}
+</section>
+{{end}}
+
+{{define "jobs"}}
+<div id="jobs" class="jobs" hx-get="/ui/jobs" hx-trigger="job-queued from:body" hx-swap="outerHTML">
+  {{range .}}{{template "job" .}}{{else}}<p class="empty">No downloads yet.</p>{{end}}
+</div>
+{{end}}
+
+{{define "new-releases"}}
+{{if or .Enabled .Releases}}
+<section id="new-releases" class="new-releases"{{if .Checking}} hx-get="/ui/releases" hx-trigger="every 2s" hx-swap="outerHTML"{{end}}>
+  <div class="nr-head">
+    <h2 class="dl-h2">New releases {{with .Releases}}<span class="muted">{{len .}}</span>{{end}}</h2>
+    <span class="muted nr-status">{{if .Checking}}<span class="scanning">Checking your library's artists on Deezer…</span>{{else if .CheckedAt.IsZero}}Not checked yet.{{else}}Checked {{rel .CheckedAt}}.{{end}}
+      {{if and .Enabled (not .Checking)}}<button type="button" class="link" hx-post="/ui/releases/check" hx-target="#new-releases" hx-swap="outerHTML">Check now</button>{{end}}</span>
+  </div>
+  {{with .Err}}<p class="hint warn">{{.}}</p>{{end}}
+  {{if .Releases}}
+  <p class="hint">Albums and EPs of your library's artists from the last 90 days that you do not have yet.</p>
+  <ul class="album-grid">
+    {{range .Releases}}<li>
+      <div class="album-card release-card is-{{.Status}}">
+        <span class="art"><a href="{{.Link}}" target="_blank" rel="noopener" title="Open on Deezer">{{with .Cover}}<img src="{{.}}" alt="" loading="lazy" decoding="async">{{else}}<span class="no-art" style="--hue: 30" aria-hidden="true">♪</span>{{end}}</a>
+          <button type="button" class="dismiss" hx-post="/ui/releases/dismiss" hx-vals='{{json (dict "album" (printf "%d" .ID))}}' hx-target="#new-releases" hx-swap="outerHTML"
+            title="Not interested: ignore this release; the settings can show it again" aria-label="Ignore {{.Title}}">×</button></span>
+        <span class="album-title">{{.Title}}</span>
+        <span class="album-sub"><a href="{{artist .Artist}}">{{.Artist}}</a> · {{.ReleaseDate}}{{if eq .RecordType "ep"}} · EP{{end}}</span>
+        <span class="release-state">{{template "release-state" .}}</span>
+      </div>
+    </li>{{end}}
+  </ul>
+  {{else if not .CheckedAt.IsZero}}<p class="empty">Nothing new from your library's artists in the last 90 days.</p>{{end}}
+</section>
+{{end}}
+{{end}}
+
+{{define "job-created"}}
+{{template "job" .}}
+<div id="download-error" hx-swap-oob="innerHTML"></div>
+{{end}}
+
+{{define "job"}}
+<article id="job-{{.ID}}" class="job-card {{.Status}}"
+  {{if not .Done}}hx-get="/ui/jobs/{{.ID}}" hx-trigger="every 2s" hx-swap="outerHTML"{{end}}>
+  <span class="job-art">{{template "download-art" .Art}}</span>
+  <div class="job-main">
+    <p class="job-title">
+      {{if and (eq .Status "succeeded") (not .Gone)}}<a href="/ui/albums/{{.AlbumID}}">{{.Art.Title}}</a>
+      {{- else if and .Gone .MovedTo}}<a href="/ui/library/album?path={{.MovedTo}}">{{.Art.Title}}</a>
+      {{- else}}{{.Art.Title}}{{end}}
+      {{with .Art.Artist}}<span class="muted">· {{.}}</span>{{end}}
+      <a class="muted job-id" href="https://www.deezer.com/album/{{.AlbumID}}" target="_blank" rel="noopener" title="Open on Deezer">Deezer {{.AlbumID}}</a>
+    </p>
+    <p class="job-state">
+      <span class="job-status">{{template "job-icon" .Status}}
+        {{if eq .Status "queued"}}Waiting{{else if eq .Status "running"}}Downloading and verifying…{{else if eq .Status "succeeded"}}Downloaded{{else}}Failed{{end}}</span>
+      <span class="muted">{{if eq .Status "succeeded"}}{{plural .VerifiedFiles "file"}} verified · {{end}}{{if eq .Status "queued"}}queued {{ago .CreatedAt}}{{else}}started {{ago .Started}}{{end}}{{if .Options.Genre}} · genre{{end}}{{if .Options.BPM}} · BPM{{end}}</span>
+    </p>
+    {{if eq .Status "running"}}<div class="job-progress" role="progressbar" aria-label="Downloading"><span></span></div>{{end}}
+    {{with .Problem}}<p class="tl-error">{{.}}</p>{{end}}
+    {{if .Output}}<details class="job-output"><summary>godeez output{{if eq .Status "succeeded"}} and verification{{end}}</summary>{{with .Error}}<p class="error">{{.}}</p>{{end}}<pre>{{.Output}}</pre></details>{{end}}
+  </div>
+  {{if eq .Status "succeeded"}}
+  <div class="job-actions">{{if .Gone}}{{with .MovedTo}}<a class="button secondary-button" href="/ui/library/album?path={{.}}">In library ›</a>{{end}}
+    <a class="muted job-history" href="/ui/log?album={{.AlbumID}}">History</a>{{else}}<a class="button" href="/ui/albums/{{.AlbumID}}">Review &amp; move</a>{{end}}</div>
+  {{end}}
+</article>
+{{end}}
+
+{{define "job-icon"}}<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{{- if eq . "queued"}}<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>
+{{- else if eq . "running"}}<path class="spin" d="M12 3.5a8.5 8.5 0 1 1-8.5 8.5"/>
+{{- else if eq . "succeeded"}}<path d="m5 12.5 4.5 4.5L19 7.5"/>
+{{- else}}<path d="m6.5 6.5 11 11m0-11-11 11"/>{{end -}}
+</svg>{{end}}
+
+{{define "download-art"}}{{if .Cover}}<img src="{{.Cover}}" alt="" loading="lazy" decoding="async">{{else}}<span class="no-art" style="--hue: {{.Hue}}" aria-hidden="true">{{.Initial}}</span>{{end}}{{end}}
+
+{{define "albums"}}
+<section id="albums" hx-get="/ui/albums" hx-trigger="albums-changed from:body" hx-swap="outerHTML">
+  <h2 class="dl-h2">Ready to review {{with .}}<span class="muted">{{len .}}</span>{{end}}</h2>
+  {{if .}}
+  <ul class="album-grid">
+    {{range .}}<li>
+      <div class="album-card">
+        <a class="art" href="/ui/albums/{{.ID}}" tabindex="-1" aria-hidden="true">{{template "download-art" .}}</a>
+        <span class="album-title"><a href="/ui/albums/{{.ID}}">{{.Title}}</a></span>
+        <span class="album-sub">{{with .Artist}}<a href="{{artist .}}">{{.}}</a> · {{end}}Deezer {{.ID}}</span>
+      </div>
+    </li>{{end}}
+  </ul>
+  {{else}}<p class="empty">Nothing waiting: downloaded albums appear here until you move them into the library.</p>{{end}}
+</section>
+{{end}}

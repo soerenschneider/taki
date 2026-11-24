@@ -1,0 +1,36 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.}} · taki</title>
+  {{/* Swap 4xx/5xx responses too, so error fragments are shown. */}}
+  <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[2345]..","swap":true}]}'>
+  <link rel="stylesheet" href="/ui/static/style.css">
+  <script src="/ui/static/htmx.min.js"></script>
+  <script src="/ui/static/album.js" defer></script>
+</head>
+<body>
+  <header>
+    <a href="/ui/" class="brand">taki</a>
+    <nav><a href="/ui/">Downloads</a><a href="/ui/library">Library</a><a href="/ui/log">Log</a><a href="/ui/settings">Settings</a></nav>
+  </header>
+  {{/* Filled only while the Deezer ARL needs renewing. */}}
+  <div id="arl-banner" hx-get="/ui/arl-banner" hx-trigger="load, every 5m, arl-changed from:body" hx-swap="innerHTML"></div>
+  <main>
+{{end}}
+
+{{define "foot"}}
+  </main>
+</body>
+</html>
+{{end}}
+
+{{define "arl-banner"}}{{if .NeedsAttention}}
+<p class="arl-banner" role="alert">
+  <strong>{{if eq .Verdict "rejected"}}Deezer no longer accepts the ARL cookie.{{else}}The Deezer account can no longer download FLAC.{{end}}</strong>
+  Downloads are paused. <span class="muted">Checked {{rel .CheckedAt}}.</span> <a href="/ui/settings">Renew the ARL</a>
+</p>
+{{end}}{{end}}
+
+{{define "error"}}<p class="error" role="alert">{{.}}</p>{{end}}

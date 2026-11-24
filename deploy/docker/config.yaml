@@ -1,0 +1,12 @@
+# taki's configuration in the container image. Mount your own over
+# /etc/taki/config.yaml to change it; see config.example.yaml.
+listen: ":8080"
+# Downloads land here first; taki keeps its own state in .taki inside.
+downloadDir: /downloads
+# The permanent library; it must exist, so mount it.
+libraryDir: /library
+# Prometheus metrics at http://<container>:9090/metrics.
+metricsListen: ":9090"
+godeez: /usr/local/bin/godeez
+# Set the Deezer ARL in the UI's settings, or with the DEEZER_ARL environment
+# variable.

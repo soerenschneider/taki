@@ -1,0 +1,392 @@
+{{define "library"}}{{template "head" "Library"}}
+<div class="lib-head">
+  <div>
+    <h1>Library</h1>
+    {{if .Enabled}}<p class="muted lib-root" title="taki moves new albums in; existing ones only change when you apply a fix or edit an album with issues on its page.">{{.Root}}</p>{{end}}
+  </div>
+  {{if .Enabled}}{{template "library-status" .Status}}{{end}}
+</div>
+{{if .ReadOnly}}<p class="readonly-note">{{template "lock-icon"}} Read-only: taki shows the library's albums and their issues but never changes them. New downloads can still be moved in. <span class="muted">Set by <code>libraryReadOnly</code> in the config.</span></p>{{end}}
+{{if not .Enabled}}
+<p class="hint">Set <code>libraryDir</code> in the config to browse your library here.</p>
+{{else}}
+{{with .Error}}{{template "error" .}}{{end}}
+
+{{with .FixRun}}<div class="fix-all">{{template "fix-all-progress" .}}</div>{{end}}
+{{if .Albums}}
+<dl class="lib-stats">
+  <div><dt>Albums</dt><dd>{{.Albums}}</dd></div>
+  <div><dt>Artists</dt><dd>{{.Artists}}</dd></div>
+  <div><dt>Tracks</dt><dd>{{.Tracks}}</dd></div>
+  <div><dt>Playing time</dt><dd>{{hours .Duration}}</dd></div>
+  <div class="{{if .WithIssues}}has-issues{{else}}no-issues{{end}}"><dt>With issues</dt><dd>{{if .WithIssues}}<a href="/ui/library?kind=any">{{.WithIssues}}</a>{{else}}0 ✓{{end}}</dd></div>
+</dl>
+{{end}}
+
+<div class="lib-toolbar">
+  <form class="library-search" action="/ui/library" method="get" role="search">
+    {{with .Kind}}<input type="hidden" name="kind" value="{{.}}">{{end}}
+    <div class="suggest-box">
+      <input type="search" name="q" value="{{.Query}}" placeholder="Search genre, artist or album" aria-label="Search the library"
+        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="lib-suggest" autocomplete="off" data-suggest
+        hx-get="/ui/library/suggest" hx-trigger="input changed delay:120ms" hx-target="#lib-suggest" hx-sync="this:replace">
+      <div id="lib-suggest" class="suggest" role="listbox" aria-label="Suggestions"></div>
+    </div>
+    <button>Search</button>
+    {{if or .Query .Kind}}<a href="/ui/library">Clear</a>{{end}}
+  </form>
+  {{with .Kinds}}
+  <nav class="chips" aria-label="Issues">
+    {{range .}}<a class="pick-chip{{if .Selected}} selected{{end}}" href="{{.URL}}"{{if .Selected}} aria-current="page"{{end}}>{{.Label}} <span class="count">{{.Count}}</span></a>{{end}}
+  </nav>
+  {{end}}
+</div>
+
+{{if .Genres}}
+  <div class="lib-browse">
+    <nav class="view-toggle" aria-label="View">
+      <a href="{{index .ViewURLs "artists"}}"{{if eq .View "artists"}} class="selected" aria-current="page"{{end}}>Artists</a>
+      <a href="{{index .ViewURLs "albums"}}"{{if eq .View "albums"}} class="selected" aria-current="page"{{end}}>Albums</a>
+    </nav>
+    {{with .GenreChips}}
+    <nav class="chips" aria-label="Genres">
+      {{range .}}<a class="pick-chip{{if .Selected}} selected{{end}}" href="{{.URL}}"{{if .Selected}} aria-current="page"{{end}}>{{.Label}} <span class="count">{{.Count}}</span></a>{{end}}
+    </nav>
+    {{end}}
+  </div>
+  {{with .Recent}}
+  <section class="lib-recent">
+    <h2>Recently added</h2>
+    <ul class="recent-row">
+      {{range .}}<li>{{template "album-card" .}}</li>{{end}}
+    </ul>
+  </section>
+  {{end}}
+  {{range .Genres}}{{$g := .}}
+  <section class="lib-genre">
+    <h2>{{.Name}} <span class="muted">{{plural (len .Albums) "album"}} · {{plural .Artists "artist"}}{{if .Issues}} · <span class="warn-text">{{.Issues}} with issues</span>{{end}}</span></h2>
+    {{if eq $.View "artists"}}
+      {{with .ArtistCards}}<ul class="album-grid artist-grid">
+        {{range .}}<li>{{template "artist-card" .}}</li>{{end}}
+      </ul>{{end}}
+      {{with .Loose}}
+      {{if $g.ArtistCards}}<h3 class="loose-h">Not in an artist folder</h3>{{end}}
+      <ul class="album-grid">
+        {{range .}}<li>{{template "album-card" .}}</li>{{end}}
+      </ul>
+      {{end}}
+    {{else}}
+    <ul class="album-grid">
+      {{range .Albums}}<li>{{template "album-card" .}}</li>{{end}}
+    </ul>
+    {{end}}
+  </section>
+  {{end}}
+{{else if or .Matches .Across .ArtistHits}}
+  {{with .ArtistHits}}
+  <h2 class="search-h2">Artists</h2>
+  <ul class="artist-hits">
+    {{range .}}<li><a class="artist-hit" href="{{artist .Name}}">
+      <span class="artist-hit-art">{{template "album-art" .Art}}</span>
+      <span><strong>{{.Name}}</strong><br><span class="muted">{{plural .Albums "album"}} · {{join .Genres ", "}}</span></span>
+    </a></li>{{end}}
+  </ul>
+  {{if $.Matches}}<h2 class="search-h2">Albums</h2>{{end}}
+  {{end}}
+  {{with .FixAll}}
+  <div class="fix-all">
+    <p><strong>{{.Count}}</strong> of these can be fixed with one click.</p>
+    <button type="button" hx-post="/ui/library/fix-all" hx-vals='{{json (dict "kind" .Kind)}}' hx-target="#fix-all-result"
+      hx-disabled-elt="this" hx-indicator="#fix-all-progress" hx-confirm="{{.Confirm}}">{{.Label}}</button>
+    <span id="fix-all-progress" class="htmx-indicator muted">Fixing one after another…</span>
+    <div id="fix-all-result" aria-live="polite"></div>
+  </div>
+  {{end}}
+  {{with .Across}}
+  <ul class="issue-cards">
+    {{range .}}
+    <li class="issue-card">
+      <div class="issue-card-body">
+        <p class="issue-line"><span class="kind-badge">{{index $.KindLabels .Kind}}</span> <strong>{{.Message}}</strong></p>
+        {{with .Folder}}<p class="muted issue-sub"><code>{{.}}</code></p>{{end}}
+        {{template "library-choices" .Choices}}
+        <ul class="issue-albums">{{range .Albums}}<li><a href="/ui/library/album?path={{.}}">{{.}}</a></li>{{end}}</ul>
+      </div>
+    </li>
+    {{end}}
+  </ul>
+  {{end}}
+  {{with .Matches}}
+  <ul class="issue-cards">
+    {{range .}}
+    <li class="issue-card">
+      <a class="issue-thumb" href="/ui/library/album?path={{.Album.Path}}" tabindex="-1" aria-hidden="true">{{template "album-art" .Album}}</a>
+      <div class="issue-card-body">
+        <p class="issue-title"><a href="/ui/library/album?path={{.Album.Path}}">{{.Album.Title}}</a></p>
+        <p class="muted issue-sub">{{with .Album.Artist}}<a href="{{artist .}}">{{.}}</a>{{end}}{{with .Album.Year}} · {{.}}{{end}}{{with .Album.Genre}} · {{.}}{{end}}</p>
+        {{with .Issues}}<ul class="issue-lines">{{range .}}<li><span class="kind-badge">{{index $.KindLabels .Kind}}</span> {{.Message}}</li>{{end}}</ul>{{end}}
+      </div>
+    </li>
+    {{end}}
+  </ul>
+  {{end}}
+{{else if not .Error}}
+<p class="empty">{{if or .Query .Kind}}Nothing matches.{{else if .Status.Scanning}}The library is being indexed for the first time…{{else}}No albums found.{{end}}</p>
+{{end}}
+{{end}}
+{{template "foot"}}{{end}}
+
+{{define "lock-icon"}}<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>{{end}}
+
+{{define "album-art"}}{{if .Cover}}<img src="{{.Cover}}" alt="" loading="lazy" decoding="async">{{else}}<span class="no-art" style="--hue: {{.Hue}}" aria-hidden="true">{{.Initial}}</span>{{end}}{{end}}
+
+{{define "album-card"}}
+<div class="album-card">
+  <a class="art" href="/ui/library/album?path={{.Path}}" tabindex="-1" aria-hidden="true">{{template "album-art" .}}{{if .Issues}}<span class="issue-dot" title="{{plural .Issues "issue"}}">{{.Issues}}</span>{{end}}</a>
+  <span class="album-title"><a href="/ui/library/album?path={{.Path}}">{{.Title}}</a></span>
+  <span class="album-sub">{{with .Artist}}<a href="{{artist .}}" title="All albums of {{.}}, and what is missing">{{.}}</a>{{end}}{{with .Year}} · {{.}}{{end}}</span>
+  {{if not .Added.IsZero}}<span class="album-sub album-added" title="{{.Added.Local.Format "Jan 2, 2006 15:04"}}">added {{rel .Added}}</span>{{end}}
+</div>
+{{end}}
+
+{{define "artist-card"}}
+<div class="album-card artist-card">
+  <a class="art" href="{{artist .Name}}" tabindex="-1" aria-hidden="true">{{template "album-art" .Art}}{{if .Issues}}<span class="issue-dot" title="{{plural .Issues "album"}} with issues">{{.Issues}}</span>{{end}}</a>
+  <span class="album-title"><a href="{{artist .Name}}">{{.Name}}</a></span>
+  <span class="album-sub">{{plural .Albums "album"}}</span>
+</div>
+{{end}}
+
+{{define "library-status"}}
+<div id="library-status" class="library-status"{{if .Watch}} hx-get="/ui/library/status?watch=1{{with .Next}}&amp;next={{urlquery .}}{{end}}" hx-trigger="every 1s" hx-swap="outerHTML"{{end}}>
+  {{if .Scanning}}
+    <span class="scanning">Indexing… {{if .Total}}{{.Done}} of {{.Total}} changed files read{{else}}looking for changes{{end}}</span>
+  {{else}}
+    <span class="muted">{{if .ScannedAt.IsZero}}Not indexed yet.{{else}}Indexed {{rel .ScannedAt}}.{{end}}</span>
+    <button type="button" class="link" hx-post="/ui/library/scan" hx-target="#library-status" hx-swap="outerHTML">Rescan</button>
+  {{end}}
+  {{with .Err}}<p class="error">The last scan failed: {{.}}</p>{{end}}
+</div>
+{{end}}
+
+{{define "library-album"}}{{template "head" .Card.Title}}
+{{$a := .Album}}{{$c := .Card}}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/ui/library">Library</a>{{if $a.Genre}} <span aria-hidden="true">›</span> <a href="/ui/library?q={{$a.Genre}}">{{$a.Genre}}</a> <span aria-hidden="true">›</span> <a href="{{artist $a.Artist}}">{{$a.Artist}}</a>{{end}}</nav>
+
+<div class="album-hero">
+  <div class="hero-cover">
+    <div class="hero-art">
+      {{if .Cover}}<a class="zoomable" href="{{.Cover}}" data-zoom data-size="{{.CoverInfo}}"
+        data-caption="Cover of {{$c.Title}}{{with .CoverInfo}} · {{.}}{{end}}"><img src="{{.Cover}}" alt="Cover of {{$c.Title}}"></a>
+      {{else if .CoverFile}}<a class="zoomable" href="{{.CoverFile}}" data-zoom data-size="{{.CoverFileInfo}}"
+        data-caption="{{.CoverFileInfo}} · not embedded in the tracks"><img src="{{.CoverFile}}" alt="{{$a.CoverFile.Name}}"></a>
+      {{else}}<span class="no-art" style="--hue: {{$c.Hue}}" aria-hidden="true">{{$c.Initial}}</span>{{end}}
+    </div>
+    {{if .CoverFile}}
+    <div class="library-cover-file">
+      {{if .Cover}}<a class="zoomable" href="{{.CoverFile}}" data-zoom data-size="{{.CoverFileInfo}}" data-caption="{{.CoverFileInfo}}"><img src="{{.CoverFile}}" alt="{{$a.CoverFile.Name}}" width="48" height="48"></a>{{end}}
+      <button type="button" class="fix" hx-post="/ui/library/cover/file" hx-vals='{{json (dict "path" $a.Path)}}' hx-target="#library-fix"
+        hx-disabled-elt="this" hx-indicator="#cover-progress"{{if .Cover}} hx-confirm="Replace the cover of every track with {{$a.CoverFile.Name}}?"{{end}}>{{if .Cover}}Use {{$a.CoverFile.Name}} for every track{{else}}Embed {{$a.CoverFile.Name}} in every track{{end}}</button>
+    </div>
+    {{end}}
+    {{if .SetCover}}
+    <details class="cover-replace"{{if not (or .Cover .CoverFile)}} open{{end}}>
+      <summary>{{if .Cover}}Replace the cover{{else if .CoverFile}}Upload another image{{else}}Add a cover{{end}}</summary>
+      <form class="cover-upload library-cover-upload" hx-post="/ui/library/cover" hx-encoding="multipart/form-data"
+        hx-target="#library-fix" hx-disabled-elt="find button" hx-indicator="#cover-progress"{{if .Cover}}
+        hx-confirm="Replace the cover of every track{{with $a.CoverFile}} and {{.Name}}{{end}}?"{{end}}>
+        <input type="hidden" name="path" value="{{$a.Path}}">
+        <input type="file" name="cover" accept="image/jpeg,image/png" required data-cover-preview aria-label="Cover image">
+        <div class="cover-preview" hidden>
+          <img alt="Chosen image" width="96" height="96">
+          <span class="muted"></span>
+        </div>
+        <button>Set on all tracks</button>
+        <p class="hint">JPEG or PNG, at least 100×100, up to 10 MB. Embedded in every track and saved as the cover file{{with $a.CoverFile}}, replacing {{.Name}}{{end}}.</p>
+      </form>
+    </details>
+    {{end}}
+    <span id="cover-progress" class="htmx-indicator muted">Writing and testing every file…</span>
+    {{if .OfferDeezer}}<div hx-get="/ui/library/deezer-cover?path={{urlquery $a.Path}}" hx-trigger="load" hx-swap="outerHTML"></div>{{end}}
+  </div>
+
+  <div class="hero-info">
+    {{with $a.Genre}}<p class="eyebrow">{{.}}</p>{{end}}
+    <h1>{{$c.Title}}</h1>
+    <p class="hero-artist">{{if $a.Artist}}<a href="{{artist $a.Artist}}" title="All albums of {{$a.Artist}}, and what is missing">{{$a.Artist}}</a>{{else}}{{$c.Artist}}{{end}}</p>
+    <p class="muted hero-meta">{{with $c.Year}}{{.}} · {{end}}{{plural (len $a.Tracks) "track"}} · {{dur $a.Duration}}{{with .AlbumGain}} · <span title="ReplayGain album gain">album gain {{.}}</span>{{end}}{{with $a.CoverFile}} · {{.Name}}{{end}}</p>
+
+    {{if $a.Issues}}
+    <section class="issue-panel" aria-labelledby="issues-heading">
+      <h2 id="issues-heading">{{plural (len $a.Issues) "issue"}}{{if .ReadOnly}} <span class="readonly-tag" title="libraryReadOnly is set in the config: taki does not change the library's albums">{{template "lock-icon"}} read-only</span>{{end}}</h2>
+      <ul class="issue-list">
+        {{range $a.Issues}}<li><span class="kind-badge">{{index $.KindLabel .Kind}}</span> {{.Message}}
+          {{if eq .Fix "names"}}
+          <details><summary>{{plural (len $a.Renames) "file"}} to rename</summary>
+            <table class="library-renames">{{range $a.Renames}}<tr><td>{{base .From}}</td><td aria-hidden="true">→</td><td>{{base .To}}</td></tr>{{end}}</table>
+          </details>
+          <div class="library-choices"><button type="button" class="fix" hx-post="/ui/library/fix" hx-vals='{{json (dict "path" $a.Path "fix" "names")}}' hx-target="#library-fix"
+            hx-confirm="Rename {{plural (len $a.Renames) "file"}} in {{$a.Path}}? Only the file names change; the tracks are not touched.">Rename the files</button></div>
+          {{else if eq .Fix "folder"}}
+          <p class="move-to"><span class="muted">Move to</span> <code>{{$a.MoveTo}}</code></p>
+          <div class="library-choices"><button type="button" class="fix" hx-post="/ui/library/fix" hx-vals='{{json (dict "path" $a.Path "fix" "folder")}}' hx-target="#library-fix"
+            hx-confirm="Move the album folder from {{$a.Path}} to {{$a.MoveTo}}? Folders left empty are removed.">Move the folder</button></div>
+          {{else if eq .Fix "replaygain"}}
+          <div class="library-choices"><button type="button" class="fix" hx-post="/ui/library/fix" hx-vals='{{json (dict "path" $a.Path "fix" "replaygain")}}' hx-target="#library-fix"
+            hx-disabled-elt="this" hx-indicator="#replaygain-progress"
+            hx-confirm="Compute and write ReplayGain tags for every track of {{$a.Path}}? Only these tags change; every file is tested afterwards.">Add ReplayGain</button>
+            <span id="replaygain-progress" class="htmx-indicator muted">Measuring loudness and testing every file…</span></div>
+          {{else if eq .Fix "cover-file"}}
+          <div class="library-choices"><button type="button" class="fix" hx-post="/ui/library/fix" hx-vals='{{json (dict "path" $a.Path "fix" "cover-file")}}' hx-target="#library-fix"
+            hx-confirm="Save the tracks' cover as a file in {{$a.Path}}? The tracks are not touched.">Save the cover as a file</button></div>
+          {{end}}
+          {{template "library-choices" .Choices}}
+          {{if gt (len .Albums) 1}}<ul class="issue-albums">{{range .Albums}}{{if ne . $a.Path}}<li><a href="/ui/library/album?path={{.}}">{{.}}</a></li>{{end}}{{end}}</ul>{{end}}
+        </li>{{end}}
+      </ul>
+    </section>
+    {{else}}
+    <p class="ok-panel">✓ No issues: filed and tagged the way taki would move it.</p>
+    {{end}}
+    <div id="library-fix" aria-live="polite"></div>
+  </div>
+</div>
+
+{{with .Edit}}
+<h2>Edit tags</h2>
+<p class="hint">Saving writes to the files in the library and starts a rescan; the page reloads with the new check. The folder is not moved.</p>
+{{template "tags" .}}
+{{else}}
+<h2>Album tags</h2>
+<div class="table-wrap">
+<table class="library-tags">
+  {{range .Tags}}<tr><th>{{.Label}}</th><td>{{if .Values}}<span class="warn-text">varies:</span> {{range $i, $v := .Values}}{{if $i}}, {{end}}{{if $v}}“{{$v}}”{{else}}<em class="muted">empty</em>{{end}}{{end}}{{else if .Value}}{{.Value}}{{else}}<em class="muted">empty</em>{{end}}</td></tr>{{end}}
+</table>
+</div>
+{{end}}
+
+<h2>Tracks</h2>
+<div class="table-wrap">
+<table class="library-tracks">
+  <thead><tr><th class="num">#</th><th>Title</th><th>Artist</th><th class="num">Length</th><th class="num" title="ReplayGain track gain">Gain</th><th>Cover</th><th>File</th></tr></thead>
+  <tbody>
+  {{range .Tracks}}
+  <tr>
+    {{if .Error}}<td></td><td colspan="5" class="error">{{.Error}}</td>{{else}}
+    <td class="num">{{.Number}}</td><td>{{.Title}}</td><td class="muted">{{.Artist}}</td><td class="num">{{dur .Duration}}</td>
+    <td class="num">{{with .Gain}}{{.}}{{else}}<span class="muted" title="No ReplayGain tags">—</span>{{end}}</td>
+    <td>{{if eq .Cover "ok"}}<span class="good">✓</span>{{else if eq .Cover "missing"}}<span class="error">none</span>{{else}}<span class="warn-text">different</span>{{end}}</td>
+    {{end}}
+    <td class="file">{{.File}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{with $a.Other}}<p class="hint">Other files: {{join . ", "}}</p>{{end}}
+{{template "foot"}}{{end}}
+
+{{define "library-artist"}}{{template "head" .Name}}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/ui/library">Library</a> <span aria-hidden="true">›</span> {{.Name}}</nav>
+{{$d := .Disco}}
+<div class="artist-hero">
+  <span class="artist-pic">{{with $d.Artist.Picture}}<img src="{{.}}" alt="">{{else}}<span class="no-art" style="--hue: 200" aria-hidden="true">♪</span>{{end}}</span>
+  <div>
+    <p class="eyebrow">Artist</p>
+    <h1>{{.Name}}</h1>
+    <p class="muted hero-meta">{{plural (len .Albums) "album"}} in your library{{if $d.Artist.ID}} · on Deezer as <a href="{{$d.Artist.Link}}" target="_blank" rel="noopener">{{$d.Artist.Name}} ↗</a>, {{$d.Artist.Fans}} fans{{end}}</p>
+    {{if .Total}}
+    <div class="have-bar" title="Albums and EPs on Deezer you have"><span style="width: {{percent .Have .Total}}%"></span></div>
+    <p class="have-text">You have <strong>{{.Have}}</strong> of {{.Total}} albums and EPs{{if lt .Have .Total}}; <strong>{{minus .Total .Have}}</strong> missing{{else}} ✓{{end}}.</p>
+    {{end}}
+    {{with $d.Others}}<p class="muted other-artists">Not this {{$.Name}}? {{range $i, $o := .}}{{if $i}} · {{end}}<a href="{{artist $.Name}}&amp;id={{$o.ID}}">{{$o.Name}} ({{$o.Fans}} fans, {{plural $o.Albums "album"}})</a>{{end}}</p>{{end}}
+  </div>
+</div>
+{{with .Error}}{{template "error" .}}{{end}}
+{{if not .Enabled}}<p class="hint">Deezer lookups are off.</p>{{end}}
+
+{{range .Sections}}
+<details class="release-section"{{if .Open}} open{{end}}>
+  <summary><h2>{{.Label}} <span class="muted">{{len .Releases}}{{with .Missing}} · <span class="warn-text">{{.}} missing</span>{{end}}</span></h2></summary>
+  <ul class="album-grid">{{range .Releases}}<li>{{template "release-card" .}}</li>{{end}}</ul>
+</details>
+{{end}}
+
+{{with .Albums}}
+<details class="release-section">
+  <summary><h2>In your library <span class="muted">{{len .}}</span></h2></summary>
+  <ul class="album-grid">{{range .}}<li>{{template "album-card" .}}</li>{{end}}</ul>
+</details>
+{{end}}
+{{template "foot"}}{{end}}
+
+{{define "release-card"}}
+<div class="album-card release-card is-{{.Status}}">
+  <a class="art" href="{{.Link}}" target="_blank" rel="noopener" title="Open on Deezer">{{with .Cover}}<img src="{{.}}" alt="" loading="lazy" decoding="async">{{else}}<span class="no-art" style="--hue: 30" aria-hidden="true">♪</span>{{end}}</a>
+  <span class="album-title">{{.Title}}</span>
+  <span class="album-sub">{{.Year}}{{if eq .RecordType "ep"}} · EP{{else if eq .RecordType "single"}} · Single{{else if eq .RecordType "compile"}} · Compilation{{end}}</span>
+  <span class="release-state">{{template "release-state" .}}</span>
+</div>
+{{end}}
+
+{{define "release-state"}}
+{{if eq .Status "library"}}<a class="state-chip is-library" href="/ui/library/album?path={{.LibraryPath}}">✓ In library</a>
+{{else if eq .Status "downloaded"}}<a class="state-chip is-downloaded" href="/ui/albums/{{.DownloadID}}">Downloaded · review</a>
+{{else if eq .Status "queued"}}<span class="state-chip is-queued">Downloading…</span>
+{{else}}<button type="button" class="fix release-download" hx-post="/ui/releases/download" hx-vals='{{json (dict "album" (printf "%d" .ID))}}'
+  hx-target="closest .release-state" hx-disabled-elt="this">Download</button>{{end}}
+{{end}}
+
+{{define "release-queued"}}<span class="state-chip is-queued">✓ Queued</span>{{end}}
+
+{{define "library-choices"}}{{with .}}
+<div class="library-choices">
+  {{range .}}{{if .Spelling}}
+  <button type="button" class="fix" hx-post="/ui/library/spelling" hx-vals='{{json (dict "kind" .Spelling.Kind "name" .Spelling.Name)}}'
+    hx-target="next .choice-result" hx-disabled-elt="this"
+    hx-confirm="Save a name rule that spells every {{.Spelling.Kind}} matching “{{.Spelling.Name}}” this way? Albums whose tags differ then offer to apply it.">{{.Label}}</button>
+  {{else}}
+  <button type="button" class="fix" hx-post="/ui/library/tags" hx-vals='{{json (dict "path" .Album "tags" (json .Tags))}}'
+    hx-target="#library-fix" hx-disabled-elt="this" hx-confirm="{{.Confirm}}">{{.Label}}</button>
+  {{end}}{{end}}
+  <span class="choice-result" aria-live="polite"></span>
+</div>
+{{end}}{{end}}
+
+{{define "spelling-saved"}}<span class="good">✓ Saved a rule: every {{.Kind}} matching “{{.Name}}” is spelled that way.
+  <a href="/ui/library?kind=rules">Albums to apply it to</a>; folders with another spelling need moving.</span>{{end}}
+
+{{define "fix-all-progress"}}
+{{$r := .Run}}
+<div class="fix-run"{{if $r.Running}} hx-get="/ui/library/fix-all" hx-trigger="every 1s" hx-swap="outerHTML"{{end}}>
+  {{if $r.Running}}
+  <p><strong>Fixing “{{.Label}}”:</strong> {{$r.Done}} of {{plural $r.Total "album"}}{{with $r.Current}} <span class="muted">· now {{.}}</span>{{end}}</p>
+  <div class="job-progress fix-run-bar" role="progressbar" aria-valuenow="{{.Percent}}" aria-valuemin="0" aria-valuemax="100"><span style="width: {{.Percent}}%"></span></div>
+  <p class="hint">It runs in the background: you can leave this page and come back.</p>
+  {{else}}
+  <p class="good">✓ Fixed “{{.Label}}” in {{plural (len $r.Fixed) "album"}}.</p>
+  {{with $r.Failed}}<p class="error">{{plural (len .) "album"}} could not be fixed:</p>
+  <ul class="fix-failures">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  <p><a href="">Reload</a> <span class="muted">to see the library as it is now; it is being indexed again.</span></p>
+  {{end}}
+</div>
+{{end}}
+
+{{define "library-fixed"}}
+<p class="good">✓ {{.Message}}</p>
+{{template "library-status" .Status}}
+{{end}}
+
+{{define "library-suggest"}}{{if not .Empty}}
+{{$q := .Query}}
+{{with .Artists}}<p class="suggest-h">Artists</p>
+{{range .}}<a class="suggest-item" role="option" href="{{artist .Name}}"><span class="suggest-art round">{{template "album-art" .Art}}</span><span class="suggest-text"><span>{{highlight .Name $q}}</span><span class="muted">{{plural .Albums "album"}} · {{join .Genres ", "}}</span></span></a>
+{{end}}{{end}}
+{{with .Albums}}<p class="suggest-h">Albums</p>
+{{range .}}<a class="suggest-item" role="option" href="/ui/library/album?path={{.Path}}"><span class="suggest-art">{{template "album-art" .}}</span><span class="suggest-text"><span>{{highlight .Title $q}}</span><span class="muted">{{.Artist}}{{with .Year}} · {{.}}{{end}}</span></span>{{if .Issues}}<span class="issue-dot" title="{{plural .Issues "issue"}}">{{.Issues}}</span>{{end}}</a>
+{{end}}{{end}}
+{{with .Genres}}<p class="suggest-h">Genres</p>
+{{range .}}<a class="suggest-item" role="option" href="/ui/library?q={{.Name}}"><span class="suggest-text"><span>{{highlight .Name $q}}</span><span class="muted">{{plural .Albums "album"}}</span></span></a>
+{{end}}{{end}}
+<a class="suggest-item suggest-all" role="option" href="/ui/library?q={{.Query}}">Search the library for “{{.Query}}”</a>
+{{end}}{{end}}

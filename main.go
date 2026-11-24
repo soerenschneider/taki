@@ -1,0 +1,238 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime/debug"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/soerenschneider/taki/internal/app"
+	"github.com/soerenschneider/taki/internal/audit"
+	"github.com/soerenschneider/taki/internal/catalog"
+	"github.com/soerenschneider/taki/internal/collection"
+	"github.com/soerenschneider/taki/internal/config"
+	"github.com/soerenschneider/taki/internal/credentials"
+	"github.com/soerenschneider/taki/internal/deezer"
+	"github.com/soerenschneider/taki/internal/flac"
+	"github.com/soerenschneider/taki/internal/godeez"
+	"github.com/soerenschneider/taki/internal/health"
+	"github.com/soerenschneider/taki/internal/library"
+	"github.com/soerenschneider/taki/internal/metaflac"
+	"github.com/soerenschneider/taki/internal/metrics"
+	"github.com/soerenschneider/taki/internal/musicbrainz"
+	"github.com/soerenschneider/taki/internal/server"
+	"github.com/soerenschneider/taki/internal/ui"
+)
+
+// version is set at build time with -ldflags "-X main.version=..." (see the
+// Makefile). A plain go build falls back to the module version Go records from
+// VCS. It is logged at startup and sent to MusicBrainz in the User-Agent.
+var version = "dev"
+
+func init() {
+	if version != "dev" {
+		return
+	}
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+		version = bi.Main.Version
+	}
+}
+
+func main() {
+	configPath := flag.String("config", "config.yaml", "path to the config file")
+	showVersion := flag.Bool("version", false, "print the version and exit")
+	flag.Parse()
+
+	if *showVersion {
+		fmt.Println("taki", version)
+		return
+	}
+
+	cfg, err := config.Load(*configPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	runner, err := godeez.NewRunner(cfg.Godeez, cfg.DownloadDir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	lib, err := library.Open(cfg.DownloadDir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	creds, err := credentials.Open(filepath.Join(cfg.DownloadDir, ".taki", "arl.json"), os.Getenv("DEEZER_ARL"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if creds.ARL() == "" {
+		log.Print("no Deezer ARL configured yet; set one in the UI settings or with PUT /settings/arl")
+	}
+	if cfg.ARLCheckInterval == 0 {
+		log.Print("periodic ARL checks are off; it is checked at startup and after an ARL failure only")
+	}
+
+	var coll *collection.Collection
+	var cat *catalog.Catalog
+	if cfg.LibraryDir != "" {
+		if coll, err = collection.Open(cfg.LibraryDir); err != nil {
+			log.Fatal(err)
+		}
+		// Kept with taki's other state, so the library is only ever read.
+		cat = catalog.Open(cfg.LibraryDir, filepath.Join(cfg.DownloadDir, ".taki", "library-index.json.gz"))
+	}
+
+	rulesPath := filepath.Join(cfg.DownloadDir, ".taki", "rules.json")
+	rules, err := app.LoadRules(rulesPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	var mb *musicbrainz.Client
+	if cfg.MusicBrainzContact != "" {
+		mb = musicbrainz.New(version, cfg.MusicBrainzContact)
+	} else {
+		log.Print("no musicbrainzContact configured; MusicBrainz lookups are off")
+	}
+
+	auditLog, err := audit.Open(cfg.AuditLog)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer func() {
+		if err := auditLog.Close(); err != nil {
+			log.Printf("audit log: %v", err)
+		}
+	}()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// The metrics come before the app, which reports its events to them. A
+	// nil *Metrics must not become the Monitor: the interface would not be
+	// nil.
+	var mon *metrics.Metrics
+	var monitor app.Monitor
+	if cfg.MetricsListen != "" {
+		mon = metrics.New(version)
+		monitor = mon
+	}
+
+	core := app.New(ctx, app.Deps{
+		Runner:      runner,
+		Library:     lib,
+		Tagger:      metaflac.Tagger{Bin: cfg.Metaflac},
+		Tester:      flac.Tester{Bin: cfg.Flac},
+		Credentials: creds,
+		Collection:  coll,
+
+		ARLCheckInterval: cfg.ARLCheckInterval,
+		Rules:            rules,
+		RulesPath:        rulesPath,
+		MusicBrainz:      mb,
+		Audit:            auditLog,
+		Catalog:          cat,
+		LibraryReadOnly:  cfg.LibraryReadOnly,
+		JobsPath:         filepath.Join(cfg.DownloadDir, ".taki", "jobs.json"),
+		StateDir:         filepath.Join(cfg.DownloadDir, ".taki"),
+		// Discographies and new releases use Deezer's public API.
+		Deezer:               deezer.NewCatalog(),
+		ReleaseCheckInterval: cfg.NewReleasesInterval,
+		Monitor:              monitor,
+		ReplayGain:           cfg.ReplayGain,
+	})
+	if cat != nil {
+		go cat.Run(ctx)
+	}
+
+	mux := http.NewServeMux()
+	if err := server.Register(mux, core); err != nil {
+		log.Fatal(err)
+	}
+	ui.New(core).Register(mux)
+	health.Register(mux, core)
+
+	// Metrics get a server of their own, so they can be reached on another
+	// port than the UI, e.g. only from the monitoring network.
+	var metricsServer *http.Server
+	if mon != nil {
+		mon.Watch(core)
+		ln, err := net.Listen("tcp", cfg.MetricsListen)
+		if err != nil {
+			log.Fatalf("metrics: %v", err)
+		}
+		metricsMux := http.NewServeMux()
+		metricsMux.Handle("GET /metrics", mon.Handler())
+		health.Register(metricsMux, core)
+		metricsServer = &http.Server{Handler: metricsMux, ReadHeaderTimeout: 10 * time.Second}
+		go func() {
+			if err := metricsServer.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Printf("metrics: %v", err)
+			}
+		}()
+		log.Printf("Prometheus metrics at http://%s/metrics", ln.Addr())
+	}
+
+	httpServer := &http.Server{
+		Addr: cfg.Listen,
+		// Rejects cross-origin browser requests that change state, so another
+		// site cannot start downloads or edit tags through a visitor's browser.
+		// Non-browser clients such as curl send no Origin and are unaffected.
+		Handler:           http.NewCrossOriginProtection().Handler(limitBody(withActor(mux))),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if metricsServer != nil {
+			_ = metricsServer.Shutdown(shutdownCtx)
+		}
+		_ = httpServer.Shutdown(shutdownCtx)
+	}()
+
+	log.Printf("taki %s listening on %s (UI at /ui/), downloading to %s", version, cfg.Listen, cfg.DownloadDir)
+	log.Printf("audit log: %s", cfg.AuditLog)
+	if coll != nil {
+		log.Printf("library: %s", cfg.LibraryDir)
+	} else {
+		log.Print("no libraryDir configured; moving albums to a library is disabled")
+	}
+	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+}
+
+// limitBody caps request bodies. The largest legitimate one is a cover
+// upload; the margin covers the UI's multipart encoding.
+func limitBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, app.MaxCoverBytes+1<<20)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// withActor attributes the request's changes in the audit log to the UI or
+// the API and the client's address.
+func withActor(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		actor := audit.Actor{Via: "api", Remote: r.RemoteAddr}
+		if strings.HasPrefix(r.URL.Path, "/ui/") {
+			actor.Via = "ui"
+		}
+		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+			actor.Remote = host
+		}
+		next.ServeHTTP(w, r.WithContext(audit.WithActor(r.Context(), actor)))
+	})
+}

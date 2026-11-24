@@ -1,0 +1,11 @@
+# Build output, local state and anything that may hold secrets.
+.git
+.github
+.idea
+.claude
+builds
+taki
+coverage.*
+music
+config.yaml
+*.iml

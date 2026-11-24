@@ -1,0 +1,1175 @@
+openapi: 3.0.3
+info:
+  title: Taki
+  description: HTTP wrapper around the godeez CLI (https://github.com/mathismqn/godeez).
+  version: 0.1.0
+paths:
+  /albums:
+    get:
+      operationId: listAlbums
+      summary: List albums downloaded by this server
+      responses:
+        "200":
+          description: Albums, sorted by directory name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Album"
+  /albums/{albumId}/download:
+    post:
+      operationId: downloadAlbum
+      summary: Start downloading an album
+      description: >
+        Queues a godeez download of the Deezer album into the server's library.
+        Albums are always downloaded as FLAC; tracks Deezer cannot serve in
+        FLAC fail the download instead of falling back to MP3. After godeez
+        finishes, every file is checked with `flac --test`, and the job only
+        succeeds if the album folder holds exactly one valid FLAC file per
+        track and nothing else, apart from a cover.jpg or cover.png and rip
+        logs and checksums (.txt, .log, .sha256, .md5, .accurip). If every
+        track then carries the same front cover, it is also saved in the album
+        folder as cover.jpg or cover.png, after its content; failing to save it
+        is noted in the job output but does not fail the job. Downloads run one
+        at a time; poll the returned job for progress. Requires a Deezer ARL with a
+        premium subscription (PUT /settings/arl).
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DownloadOptions"
+      responses:
+        "202":
+          description: Download queued.
+          headers:
+            Location:
+              description: URL of the created job.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "400":
+          description: Invalid album ID or options.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: No Deezer ARL is configured, or the queue is full.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /albums/{albumId}/metadata:
+    get:
+      operationId: getAlbumMetadata
+      summary: Get the tags of a downloaded album
+      description: >
+        Returns the Vorbis comments of the album's first FLAC file. Album-level
+        tags such as ALBUM or GENRE are normally the same on every track.
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      responses:
+        "200":
+          description: The album's tags.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlbumMetadata"
+        "400":
+          description: Invalid album ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: The album has not been downloaded by this server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: The album is being downloaded, or has no FLAC files.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      operationId: updateAlbumMetadata
+      summary: Override metadata of a downloaded album
+      description: >
+        Rewrites Vorbis comments on every FLAC file of an album downloaded by this
+        server, using metaflac. Each tag in the request replaces all existing
+        values of that tag; tags not in the request are left alone. Tags that
+        differ per track (TITLE, TRACKNUMBER, DISCNUMBER, ISRC,
+        REPLAYGAIN_TRACK_GAIN, BPM, KEY, INITIALKEY) are rejected; set titles
+        with PATCH /albums/{albumId}/tracks. MP3 downloads cannot be edited.
+        Setting ARTIST or ALBUMARTIST also renames the files to
+        "NN - Artist - Title.flac", since the artist is part of the name;
+        while track numbers or titles are missing, the names are left for the
+        move into the library to fix.
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MetadataUpdate"
+      responses:
+        "200":
+          description: Tags updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MetadataUpdateResult"
+        "400":
+          description: Invalid album ID or tags.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: The album has not been downloaded by this server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: The album is being downloaded, or has no FLAC files.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: metaflac failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /albums/{albumId}/tracks:
+    get:
+      operationId: listAlbumTracks
+      summary: List the tracks of a downloaded album with their tags
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      responses:
+        "200":
+          description: Tracks in disc and track order.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Track"
+        "400":
+          description: Invalid album ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: The album has not been downloaded by this server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: The album is being downloaded, or has no FLAC files.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    patch:
+      operationId: updateTracks
+      summary: Change titles, track numbers and artists of individual tracks
+      description: >
+        Sets TITLE, TRACKNUMBER and ARTIST of the given tracks, then renames every file
+        of the album to "NN - Artist - Title.flac" ("D-NN - Artist - Title.flac" on multi-disc
+        albums). The request is checked as a whole, including duplicate track
+        numbers and clashing file names, before any file is written.
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TracksUpdate"
+      responses:
+        "200":
+          description: Tracks updated and files renamed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TracksUpdateResult"
+        "400":
+          description: Invalid album ID, unknown file, empty title, bad or duplicate track number.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: The album has not been downloaded by this server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: The album is busy, has no FLAC files, or a new file name is taken.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: Writing tags or renaming failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /library/genres:
+    get:
+      operationId: listLibraryGenres
+      summary: List the genres of the permanent library and their artists
+      description: The genre and artist folders of libraryDir, sorted.
+      responses:
+        "200":
+          description: Genres.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LibraryGenre"
+        "409":
+          description: No libraryDir is configured.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /albums/{albumId}/covers:
+    get:
+      operationId: listAlbumCovers
+      summary: List the distinct front covers of an album's tracks
+      description: >
+        Groups the tracks by their embedded front cover, most common first.
+        An album is uniform when there is exactly one cover and no track is
+        without one; moving it to the library requires that.
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      responses:
+        "200":
+          description: The covers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AlbumCovers"
+        "400":
+          description: Invalid album ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: The album has not been downloaded by this server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: The album is busy or has no FLAC files.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /albums/{albumId}/covers/{coverId}:
+    get:
+      operationId: getAlbumCover
+      summary: Get a cover image
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+        - $ref: "#/components/parameters/CoverId"
+      responses:
+        "200":
+          description: The image. Its URL changes with its content, so it can be cached.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Invalid album or cover ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Unknown album, or no track has that cover.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: The album is busy or has no FLAC files.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /albums/{albumId}/cover:
+    put:
+      operationId: setAlbumCover
+      summary: Replace the cover of every track
+      description: >
+        Sets the front cover of every track, either from an uploaded JPEG or
+        PNG image sent as application/octet-stream (at least 100x100, at most
+        10 MiB; the format is detected from the content) or from one of the
+        album's existing covers, given by its ID as JSON. All
+        pictures of each track are replaced. Every file is tested with
+        `flac --test` afterwards and must carry the new cover. The cover is
+        then also saved in the album folder as cover.jpg or cover.png,
+        replacing a cover file of the other type.
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CoverChoice"
+      responses:
+        "200":
+          description: The new cover.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoverInfo"
+        "400":
+          description: Invalid album ID, or the image is not acceptable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Unknown album, or no track has the chosen cover.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: The album is busy or has no FLAC files.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: >
+            Writing or verifying the cover failed, or the tracks carry the
+            new cover but saving it as cover.jpg or cover.png failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /albums/{albumId}/placement:
+    get:
+      operationId: getAlbumPlacement
+      summary: Show where an album would go in the library
+      description: >
+        Works out the destination <genre>/<artist>/<year> - <album> from the
+        album's saved tags, using ALBUMARTIST or, when it is empty, ARTIST.
+        Genre and artist names are matched against the library's folders
+        ignoring case, accents, a leading "The" and "&" versus "and"; a
+        spelling variant of an existing folder is a problem, with a
+        suggested fix.
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      responses:
+        "200":
+          description: The placement.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Placement"
+        "400":
+          description: Invalid album ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: The album has not been downloaded by this server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: No libraryDir is configured, or the album is busy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /albums/{albumId}/move:
+    post:
+      operationId: moveAlbumToLibrary
+      summary: Move a downloaded album into the library
+      description: >
+        Moves the album to the destination GET /albums/{albumId}/placement
+        reports, after testing every file with `flac --test`. Refused while the
+        placement has problems, which include tracks with differing or
+        missing covers; the shared cover is saved as cover.jpg or cover.png
+        in the album folder first, so it moves along, also for albums
+        downloaded before taki saved cover files. Besides that file and rip
+        logs and checksums (.log, .sha256, .md5, .accurip), which move
+        along, the folder must hold nothing but the album's FLAC files.
+        Across file
+        systems, files are copied,
+        compared by SHA-256 and only then deleted. Afterwards the album is no
+        longer one of this server's downloads.
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      responses:
+        "200":
+          description: Album moved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MoveResult"
+        "400":
+          description: Invalid album ID, or the placement has problems.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: The album has not been downloaded by this server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: >-
+            No libraryDir is configured, the album is busy, a file failed
+            verification, or the destination exists.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          description: The move failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /settings/arl:
+    get:
+      operationId: getArl
+      summary: Show whether a Deezer ARL is configured
+      description: >
+        Never returns the cookie itself. The account details are from when the
+        ARL was saved; an ARL can expire later, which makes downloads fail.
+      responses:
+        "200":
+          description: ARL status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArlStatus"
+    put:
+      operationId: setArl
+      summary: Set the Deezer ARL cookie used for downloads
+      description: >
+        Checks the cookie with Deezer before saving it. It is rejected if
+        Deezer does not accept it, or if the account has no premium
+        subscription, since FLAC downloads require one. The saved ARL takes
+        precedence over the DEEZER_ARL environment variable.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ArlUpdate"
+      responses:
+        "200":
+          description: ARL saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArlStatus"
+        "400":
+          description: Malformed cookie.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Deezer rejected the cookie, or the account cannot download FLAC.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: Deezer could not be reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      operationId: deleteArl
+      summary: Remove the saved ARL
+      description: Downloads then fall back to DEEZER_ARL, if set.
+      responses:
+        "200":
+          description: ARL removed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArlStatus"
+  /albums/{albumId}/musicbrainz:
+    get:
+      operationId: lookupMusicBrainz
+      summary: Find the album on MusicBrainz
+      description: >
+        Looks the album up on MusicBrainz by its tracks' ISRCs, or by artist
+        and album title when it has none, and returns up to three releases,
+        best match first, with the tags they would give the album. Nothing is
+        written: apply what you want with PATCH /albums/{albumId}/metadata and
+        PATCH /albums/{albumId}/tracks. Proposals pass through the name rules.
+        MusicBrainz allows one request per second, so a lookup takes a few
+        seconds.
+      parameters:
+        - $ref: "#/components/parameters/AlbumId"
+      responses:
+        "200":
+          description: Candidate releases.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MBCandidate"
+        "400":
+          description: Invalid album ID, or nothing to search by.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: The album has not been downloaded by this server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: No musicbrainzContact is configured, or the album is busy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: MusicBrainz could not be reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /settings/rules:
+    get:
+      operationId: getRules
+      summary: Get the name rules
+      responses:
+        "200":
+          description: The rules.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Rules"
+    put:
+      operationId: setRules
+      summary: Replace the name rules
+      description: >
+        Genre and artist aliases match names loosely (case, accents,
+        punctuation, a leading "The", "&" versus "and"). Duplicate sources and
+        chains such as A → B → C are refused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Rules"
+      responses:
+        "200":
+          description: The saved rules.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Rules"
+        "400":
+          description: Invalid rules.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /settings/arl/check:
+    post:
+      operationId: checkArl
+      summary: Check the Deezer ARL now
+      description: >
+        Asks Deezer about the ARL in use and returns the result. The ARL is
+        also checked in the background (arlCheckInterval) and after a download
+        fails because Deezer refused it. Requests within 10 seconds of a check
+        return that check's result.
+      responses:
+        "200":
+          description: ARL status including the check result.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArlStatus"
+  /jobs:
+    get:
+      operationId: listJobs
+      summary: List download jobs
+      description: Jobs are kept in memory and are lost when the server restarts.
+      responses:
+        "200":
+          description: Jobs, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Job"
+  /jobs/{jobId}:
+    get:
+      operationId: getJob
+      summary: Get a download job
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "404":
+          description: Job not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  parameters:
+    AlbumId:
+      name: albumId
+      in: path
+      required: true
+      description: Deezer album ID.
+      schema:
+        type: string
+        pattern: "^[0-9]+$"
+    CoverId:
+      name: coverId
+      in: path
+      required: true
+      description: SHA-256 of the image data, as listed by GET /albums/{albumId}/covers.
+      schema:
+        type: string
+        pattern: "^[0-9a-f]{64}$"
+  schemas:
+    AlbumCovers:
+      type: object
+      required: [covers, tracksWithoutCover]
+      properties:
+        covers:
+          type: array
+          items:
+            $ref: "#/components/schemas/CoverInfo"
+        tracksWithoutCover:
+          type: array
+          items:
+            type: string
+    CoverInfo:
+      type: object
+      required: [id, mime, width, height, size, tracks]
+      properties:
+        id:
+          type: string
+        mime:
+          type: string
+        width:
+          type: integer
+        height:
+          type: integer
+        size:
+          type: integer
+          description: In bytes.
+        tracks:
+          type: array
+          description: Files carrying this cover.
+          items:
+            type: string
+    CoverChoice:
+      type: object
+      additionalProperties: false
+      required: [coverId]
+      properties:
+        coverId:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+    ArlUpdate:
+      type: object
+      additionalProperties: false
+      required: [arl]
+      properties:
+        arl:
+          type: string
+          description: Value of the `arl` cookie of www.deezer.com.
+          pattern: "^[0-9A-Fa-f]+$"
+          minLength: 64
+          maxLength: 512
+    ArlStatus:
+      type: object
+      required: [configured, source]
+      properties:
+        configured:
+          type: boolean
+        source:
+          type: string
+          enum: [saved, environment, none]
+          description: Where the ARL in use comes from.
+        account:
+          $ref: "#/components/schemas/DeezerAccount"
+        savedAt:
+          type: string
+          format: date-time
+        check:
+          $ref: "#/components/schemas/ArlCheck"
+    ArlCheck:
+      type: object
+      required: [verdict]
+      description: >
+        Result of the latest check with Deezer. While the verdict is rejected
+        or no-premium, downloads are refused. A check that cannot reach Deezer
+        keeps the previous verdict and sets lastError.
+      properties:
+        verdict:
+          type: string
+          enum: [unchecked, valid, rejected, no-premium]
+        message:
+          type: string
+          description: Why the ARL is rejected or cannot download FLAC.
+        checkedAt:
+          type: string
+          format: date-time
+          description: When the verdict was reached.
+        account:
+          $ref: "#/components/schemas/DeezerAccount"
+        lastError:
+          type: string
+          description: Set when the latest attempt could not reach Deezer.
+        lastAttemptAt:
+          type: string
+          format: date-time
+        nextCheckAt:
+          type: string
+          format: date-time
+    DeezerAccount:
+      type: object
+      required: [id, name, premium]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        premium:
+          type: boolean
+    LibraryGenre:
+      type: object
+      required: [name, artists]
+      properties:
+        name:
+          type: string
+        artists:
+          type: array
+          items:
+            type: string
+    Placement:
+      type: object
+      required:
+        [artistTag, problems, suggestions, notes, genreExists, artistExists, similarArtists, artistAlbums, renames]
+      properties:
+        destination:
+          type: string
+          description: Relative to libraryDir; absent while there are problems.
+        genre:
+          type: string
+        artist:
+          type: string
+        artistTag:
+          type: string
+          enum: [ALBUMARTIST, ARTIST]
+          description: The tag the artist folder is taken from.
+        year:
+          type: string
+        album:
+          type: string
+        problems:
+          type: array
+          description: Reasons the album cannot be moved yet.
+          items:
+            type: string
+        suggestions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Suggestion"
+        notes:
+          type: array
+          items:
+            type: string
+        genreExists:
+          type: boolean
+        artistExists:
+          type: boolean
+        similarArtists:
+          type: array
+          description: Artists of the genre with a name close to the album's.
+          items:
+            type: string
+        artistAlbums:
+          type: array
+          description: Album folders already in the artist's folder.
+          items:
+            type: string
+        renames:
+          type: array
+          description: File renames the move will make.
+          items:
+            $ref: "#/components/schemas/Rename"
+    Suggestion:
+      type: object
+      required: [message, tags, alternative]
+      properties:
+        message:
+          type: string
+        tags:
+          type: object
+          description: Album-wide tag values to set, e.g. with PATCH /albums/{albumId}/metadata.
+          additionalProperties:
+            type: string
+        alternative:
+          type: boolean
+          description: A different choice (e.g. the genre the artist is filed under) rather than a fix.
+    MoveResult:
+      type: object
+      required: [albumId, destination]
+      properties:
+        albumId:
+          type: string
+        destination:
+          type: string
+          description: Relative to libraryDir.
+    Rules:
+      type: object
+      additionalProperties: false
+      required: [genres, artists, normalizeFeat, autoApply]
+      properties:
+        genres:
+          type: array
+          items:
+            $ref: "#/components/schemas/Alias"
+        artists:
+          type: array
+          items:
+            $ref: "#/components/schemas/Alias"
+        normalizeFeat:
+          type: boolean
+          description: Rewrite "ft.", "featuring" and the like in artist names to "feat.".
+        autoApply:
+          type: boolean
+          description: Apply the rules right after a download is verified, then test the files again.
+    Alias:
+      type: object
+      additionalProperties: false
+      required: [from, to]
+      properties:
+        from:
+          type: string
+          minLength: 1
+        to:
+          type: string
+          minLength: 1
+    MBCandidate:
+      type: object
+      required: [releaseId, title, artist, trackCount, matchedBy, matched, albumTags, genres, tracks, notes, url]
+      properties:
+        releaseId:
+          type: string
+        url:
+          type: string
+        title:
+          type: string
+        artist:
+          type: string
+        date:
+          type: string
+        country:
+          type: string
+        label:
+          type: string
+        status:
+          type: string
+        type:
+          type: string
+        format:
+          type: string
+        trackCount:
+          type: integer
+        matchedBy:
+          type: string
+          enum: [isrc, name]
+        matched:
+          type: integer
+          description: How many of the album's tracks were found on the release.
+        albumTags:
+          type: object
+          description: Album-wide tags as MusicBrainz has them, after the name rules.
+          additionalProperties:
+            type: string
+        genres:
+          type: array
+          description: MusicBrainz genres, most voted first.
+          items:
+            type: string
+        genre:
+          type: string
+          description: The suggested genre, preferring the rules and the library's spelling.
+        tracks:
+          type: array
+          items:
+            $ref: "#/components/schemas/MBTrack"
+        notes:
+          type: array
+          items:
+            type: string
+    MBTrack:
+      type: object
+      required: [file, matched]
+      properties:
+        file:
+          type: string
+        matched:
+          type: boolean
+        title:
+          type: string
+        trackNumber:
+          type: integer
+        discNumber:
+          type: integer
+        recordingId:
+          type: string
+        lengthDiffSeconds:
+          type: number
+          description: The release's track length minus the file's.
+    Album:
+      type: object
+      required: [id, dir]
+      properties:
+        id:
+          type: string
+          description: Deezer album ID.
+        dir:
+          type: string
+          description: Directory of the album inside the download directory.
+    AlbumMetadata:
+      type: object
+      required: [albumId, tags]
+      properties:
+        albumId:
+          type: string
+        tags:
+          type: object
+          description: Upper-case tag names to their values; a tag can have several.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    Track:
+      type: object
+      required: [file, title, tags]
+      properties:
+        file:
+          type: string
+          description: Path relative to the download directory; identifies the track.
+        title:
+          type: string
+        trackNumber:
+          type: integer
+        discNumber:
+          type: integer
+        tags:
+          type: object
+          description: All tags of the track, by upper-case name.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    TracksUpdate:
+      type: object
+      additionalProperties: false
+      required: [tracks]
+      properties:
+        tracks:
+          type: object
+          description: Track file (as returned by GET /albums/{albumId}/tracks) to its changes.
+          minProperties: 1
+          additionalProperties:
+            $ref: "#/components/schemas/TrackEdit"
+          example:
+            "Orbit Culture - Death Above Life/01. Orbit Culture - Inferna.flac":
+              title: Inferna (Remastered)
+              trackNumber: "1"
+            "Bonobo - Black Sands/04 - Eyesdown.flac":
+              artist: Bonobo feat. Andreya Triana
+    TrackEdit:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title:
+          type: string
+          minLength: 1
+        trackNumber:
+          type: string
+          pattern: "^[1-9][0-9]{0,3}$"
+        artist:
+          type: string
+          description: >
+            ARTIST of this track, e.g. "Bonobo feat. Andreya Triana"; an empty
+            string removes it. To set one artist on every track, use PATCH
+            /albums/{albumId}/metadata.
+    TracksUpdateResult:
+      type: object
+      required: [albumId, written, renamed]
+      properties:
+        albumId:
+          type: string
+        written:
+          type: array
+          description: Files whose tags were written, by their name before renaming.
+          items:
+            type: string
+        renamed:
+          type: array
+          items:
+            $ref: "#/components/schemas/Rename"
+    Rename:
+      type: object
+      required: [from, to]
+      properties:
+        from:
+          type: string
+        to:
+          type: string
+    MetadataUpdate:
+      type: object
+      additionalProperties: false
+      required: [tags]
+      properties:
+        tags:
+          type: object
+          description: >
+            Vorbis comment names (case-insensitive, letters, digits and
+            underscores) to their new value, e.g. ALBUM, ALBUMARTIST, ARTIST,
+            GENRE, DATE, PUBLISHER (the label). An empty value removes the tag.
+          minProperties: 1
+          additionalProperties:
+            type: string
+          example:
+            ALBUM: Kind of Blue (Remastered)
+            GENRE: Jazz
+    MetadataUpdateResult:
+      type: object
+      required: [albumId, files, tags]
+      properties:
+        albumId:
+          type: string
+        files:
+          type: array
+          description: Updated files, relative to the download directory, by their names after any renaming.
+          items:
+            type: string
+        tags:
+          type: object
+          description: The tags that were written, with upper-case names.
+          additionalProperties:
+            type: string
+    DownloadOptions:
+      type: object
+      additionalProperties: false
+      properties:
+        bpm:
+          type: boolean
+          default: false
+          description: Fetch BPM/key and add to file tags.
+        genre:
+          type: boolean
+          default: false
+          description: Fetch genre and add to file tags.
+    Job:
+      type: object
+      required: [id, albumId, status, options, createdAt]
+      properties:
+        id:
+          type: string
+        albumId:
+          type: string
+        status:
+          type: string
+          enum: [queued, running, succeeded, failed]
+        options:
+          $ref: "#/components/schemas/DownloadOptions"
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        error:
+          type: string
+          description: Why the job failed.
+        verifiedFiles:
+          type: integer
+          description: Number of FLAC files that passed `flac --test`; set when the job succeeded.
+        output:
+          type: string
+          description: >
+            Output of the godeez run followed by the verification log, whether
+            the cover was saved as a file, and the changes of the name rules
+            when they are applied automatically.
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string

@@ -1,0 +1,81 @@
+# taki as a hardened systemd service.
+#
+# Install:
+#   install -m 755 taki godeez /usr/local/bin/
+#   install -m 644 deploy/systemd/taki.sysusers /etc/sysusers.d/taki.conf
+#   systemd-sysusers
+#   install -m 644 deploy/systemd/taki.service /etc/systemd/system/
+#   install -d -m 750 -o root -g taki /etc/taki
+#   install -m 640 -o root -g taki config.example.yaml /etc/taki/config.yaml
+#   # edit /etc/taki/config.yaml: downloadDir, libraryDir, godeez path
+#   chown -R taki:taki /srv/music/downloads /srv/music/library
+#   systemctl daemon-reload && systemctl enable --now taki
+#
+# Other folders than /srv/music/...: override ReadWritePaths with
+# "systemctl edit taki" rather than editing this file.
+#
+# The UI has no login. Listen on 127.0.0.1 and put a reverse proxy with
+# authentication in front of it to reach it from elsewhere.
+
+[Unit]
+Description=taki: Deezer downloads into a tidy FLAC library
+Wants=network-online.target
+After=network-online.target
+# A library on a network share: add its mount, e.g.
+# RequiresMountsFor=/srv/music/library
+
+[Service]
+Type=exec
+User=taki
+Group=taki
+ExecStart=/usr/local/bin/taki -config /etc/taki/config.yaml
+Restart=on-failure
+RestartSec=10s
+# Optional: DEEZER_ARL=... in a file only root can read, instead of saving
+# the ARL from the UI.
+EnvironmentFile=-/etc/taki/env
+
+# New files: readable by others, so a media server can play the library.
+UMask=0022
+
+# What taki may write: the downloads, with its state in .taki, and
+# the library. Everything else is read-only or hidden.
+ProtectSystem=strict
+ReadWritePaths=/srv/music/downloads /srv/music/library
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+
+# No privileges, and no way to gain any.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# taki, godeez and flac are compiled; nothing needs writable code.
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RemoveIPC=yes
+KeyringMode=private
+
+# Network: Deezer and MusicBrainz over IPv4/IPv6, and the listeners.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+# System calls: what services need, nothing privileged.
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target
