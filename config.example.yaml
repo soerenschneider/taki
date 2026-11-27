@@ -43,8 +43,12 @@ arlCheckInterval: 30m
 # <downloadDir>/.taki/audit.jsonl.
 # auditLog: /var/log/taki/audit.jsonl
 
-# Paths to the godeez, metaflac and flac binaries (looked up in PATH by
-# default). taki refuses to start if one is missing.
-godeez: godeez
+# godeez is built into taki. To use a godeez binary instead, e.g. a newer
+# release with a fix, set its path; keep it close to the built-in version, as
+# taki relies on its flags and output.
+# godeez: /usr/local/bin/godeez
+
+# Paths to the metaflac and flac binaries (looked up in PATH by default).
+# taki refuses to start if one is missing, or a godeez set above.
 metaflac: metaflac
 flac: flac
