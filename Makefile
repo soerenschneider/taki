@@ -4,8 +4,6 @@ BINARY_NAME = taki
 CHECKSUM_FILE = checksum.sha256
 SIGNATURE_KEYFILE = ~/.signify/github.sec
 CONFIG ?= config.yaml
-# renovate: datasource=github-releases depName=mathismqn/godeez
-GODEEZ_VERSION ?= v1.5.1
 # renovate: datasource=npm depName=htmx.org
 HTMX_VERSION ?= 2.0.11
 
@@ -28,15 +26,8 @@ build: version-info
 compile:
 	GOAMD64=v1 GOARM64=v8.0 $(GO_BUILD) -o $(OUTPUT) .
 
-# Same flags as taki, so the godeez in the image is reproducible too. Built in
-# its module directory, as go install would, since go install cannot cross-compile
-# into GOBIN. OUTPUT is the directory, and must be absolute.
-compile-godeez:
-	cd "$$(cd / && go mod download -json github.com/mathismqn/godeez@$(GODEEZ_VERSION) | awk -F'"' '/"Dir"/ {print $$4}')" && \
-		GOAMD64=v1 GOARM64=v8.0 go build $(BUILD_FLAGS) -ldflags="-s -w -buildid=" -o $(OUTPUT)/godeez .
-
 docker-build: version-info
-	docker build --build-arg VERSION=$(VERSION) --build-arg GODEEZ_VERSION=$(GODEEZ_VERSION) -t $(BINARY_NAME):$(VERSION) .
+	docker build --build-arg VERSION=$(VERSION) -t $(BINARY_NAME):$(VERSION) .
 
 run: build $(CONFIG)
 	./$(BINARY_NAME) -config $(CONFIG)
@@ -44,11 +35,6 @@ run: build $(CONFIG)
 $(CONFIG):
 	cp config.example.yaml $@
 	@echo "Created $@ from config.example.yaml; edit it if needed."
-
-# Installs godeez into $(BUILD_DIR) to run taki outside the container.
-godeez:
-	GOBIN=$(abspath $(BUILD_DIR)) go install github.com/mathismqn/godeez@$(GODEEZ_VERSION)
-	@echo "Set 'godeez: $(abspath $(BUILD_DIR))/godeez' in $(CONFIG) to use it."
 
 generate:
 	go generate ./api
@@ -140,4 +126,4 @@ pre-commit-update:
 version-info:
 	$(eval VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null || echo "dev"))
 
-.PHONY: build compile compile-godeez docker-build run godeez generate tests check vet fmt fmt-check generate-check tidy update-htmx htmx-check clean release checksums sign signed-release check-tree check-tag cross-build version-info pre-commit-init pre-commit-update
+.PHONY: build compile docker-build run generate tests check vet fmt fmt-check generate-check tidy update-htmx htmx-check clean release checksums sign signed-release check-tree check-tag cross-build version-info pre-commit-init pre-commit-update
