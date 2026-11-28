@@ -68,3 +68,11 @@ func TestNewRunnerBuiltIn(t *testing.T) {
 		t.Fatalf("binary runner runs %s %v", r.bin, r.args)
 	}
 }
+
+func TestRealPaths(t *testing.T) {
+	r := &Runner{home: "/srv/dl/.taki/home", outputDir: "/srv/dl"}
+	got := r.realPaths("Files saved to: /srv/dl/.taki/home/Music/GoDeez/A - B")
+	if want := "Files saved to: /srv/dl/A - B"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}

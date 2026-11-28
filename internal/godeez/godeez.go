@@ -114,14 +114,20 @@ func (r *Runner) DownloadAlbum(ctx context.Context, arl, albumID string, opts Op
 
 	err := cmd.Run()
 	res := Result{Output: strings.TrimSpace(out.String())}
+	if err == nil {
+		err = r.parseSummary(&res)
+	}
+	res.Output = r.realPaths(res.Output)
 	if err != nil {
 		return res, fmt.Errorf("godeez download album %s: %w", albumID, err)
 	}
-
-	if err := r.parseSummary(&res); err != nil {
-		return res, fmt.Errorf("godeez download album %s: %w", albumID, err)
-	}
 	return res, nil
+}
+
+// realPaths replaces the paths godeez prints through the private HOME's
+// Music/GoDeez link with the download directory they lead to.
+func (r *Runner) realPaths(output string) string {
+	return strings.ReplaceAll(output, filepath.Join(r.home, "Music", "GoDeez"), r.outputDir)
 }
 
 // parseSummary reads the summary godeez prints after an album run:
