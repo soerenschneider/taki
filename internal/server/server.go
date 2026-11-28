@@ -15,13 +15,14 @@ import (
 )
 
 type Server struct {
-	app *app.App
+	app  *app.App
+	base string // the path prefix taki is served under; empty at /
 }
 
 var _ api.StrictServerInterface = (*Server)(nil)
 
-func New(a *app.App) *Server {
-	return &Server{app: a}
+func New(a *app.App, basePath string) *Server {
+	return &Server{app: a, base: basePath}
 }
 
 func (s *Server) ListAlbums(context.Context, api.ListAlbumsRequestObject) (api.ListAlbumsResponseObject, error) {
@@ -51,7 +52,7 @@ func (s *Server) DownloadAlbum(ctx context.Context, req api.DownloadAlbumRequest
 		return nil, err
 	}
 
-	location := "/jobs/" + job.ID
+	location := s.base + "/jobs/" + job.ID
 	return api.DownloadAlbum202JSONResponse{
 		Body:    toJob(job),
 		Headers: api.DownloadAlbum202ResponseHeaders{Location: &location},

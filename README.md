@@ -35,6 +35,7 @@ A YAML file, `config.yaml` by default (`-config` to change it). Every option is 
 | Key | Default | Description |
 |---|---|---|
 | `listen` | `:8080` | Address of the UI and API. |
+| `basePath` | | Path prefix to serve taki under, e.g. `/taki` behind a reverse proxy. The proxy must forward `/taki/` unchanged, without stripping the prefix. `/healthz` and `/readyz` are also served at `/`. |
 | `downloadDir` | required | Where albums are downloaded, one directory per album. taki keeps its state in `.taki` inside. |
 | `libraryDir` | | The permanent library. Optional, and must exist. |
 | `libraryReadOnly` | `false` | Show the library and its issues, but never change albums already in it. |
