@@ -317,8 +317,12 @@ func logEntryOf(r audit.Record) logEntry {
 	switch r.Action {
 	case "download.queued":
 		e.Title = "Download queued"
-		var d struct{ BPM, Genre bool }
+		var d struct{ BPM, Genre, Waiting bool }
 		if json.Unmarshal(r.Data, &d) == nil {
+			if d.Waiting {
+				e.Title = "Download saved for later"
+				line("Starts once the Deezer ARL can download FLAC")
+			}
 			var extras []string
 			if d.BPM {
 				extras = append(extras, "BPM")
@@ -330,6 +334,8 @@ func logEntryOf(r audit.Record) logEntry {
 				line("With %s from godeez", strings.Join(extras, " and "))
 			}
 		}
+	case "download.cancelled":
+		e.Title = "Download removed before it started"
 	case "download.finished":
 		e.Title = "Download finished"
 		if r.Error != "" {

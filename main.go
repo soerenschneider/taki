@@ -49,6 +49,10 @@ func init() {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == godeez.Subcommand {
+		os.Exit(godeez.Main(os.Args[2:]))
+	}
+
 	configPath := flag.String("config", "config.yaml", "path to the config file")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()

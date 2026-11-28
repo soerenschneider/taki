@@ -1,7 +1,9 @@
 package godeez
 
 import (
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -42,5 +44,27 @@ func TestParseSummary(t *testing.T) {
 				t.Fatalf("accepted %q as %+v", out, res)
 			}
 		})
+	}
+}
+
+func TestNewRunnerBuiltIn(t *testing.T) {
+	r, err := NewRunner("", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.bin != self || !slices.Equal(r.args, []string{Subcommand}) {
+		t.Fatalf("built-in runner runs %s %v", r.bin, r.args)
+	}
+
+	r, err = NewRunner("/usr/local/bin/godeez", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.bin != "/usr/local/bin/godeez" || len(r.args) != 0 {
+		t.Fatalf("binary runner runs %s %v", r.bin, r.args)
 	}
 }

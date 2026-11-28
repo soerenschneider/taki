@@ -2,7 +2,7 @@
 
 *taki* (Quechua): song. ![](docs/taki.jpg)
 
-Downloads Deezer albums as FLAC and moves them into a tidy library. A web UI and an HTTP API wrap the [godeez](https://github.com/mathismqn/godeez) CLI: every download is verified with `flac --test`, tagged, given a cover, and moved to `<genre>/<artist>/<year> - <album>`. The library pages list albums with problems (missing tags, covers, odd names) and fix them, one at a time or all of a kind. Every change goes to an audit log and can be undone from there.
+Downloads Deezer albums as FLAC and moves them into a tidy library. A web UI and an HTTP API wrap the [godeez](https://github.com/mathismqn/godeez) CLI, which is built into taki: every download is verified with `flac --test`, tagged, given a cover, and moved to `<genre>/<artist>/<year> - <album>`. The library pages list albums with problems (missing tags, covers, odd names) and fix them, one at a time or all of a kind. Every change goes to an audit log and can be undone from there.
 
 ```sh
 make run   # builds, copies config.example.yaml to config.yaml on the first run
@@ -23,11 +23,10 @@ The UI and API have no login. Listen on loopback and put a reverse proxy with au
 
 ## Requirements
 
-- [godeez](https://github.com/mathismqn/godeez): `make godeez` installs the pinned version into `builds/`.
 - `flac` and `metaflac`.
 - A Deezer account and its ARL cookie.
 
-The container image contains all three tools.
+godeez is built into taki. The container image contains flac and metaflac too.
 
 ## Configuration
 
@@ -41,7 +40,8 @@ A YAML file, `config.yaml` by default (`-config` to change it). Every option is 
 | `libraryReadOnly` | `false` | Show the library and its issues, but never change albums already in it. |
 | `musicbrainzContact` | | Email address or URL sent to MusicBrainz, as its API requires. MusicBrainz lookups are off without it. |
 | `metricsListen` | | Address of the Prometheus metrics server. Off when empty. |
-| `godeez`, `metaflac`, `flac` | looked up in `PATH` | Paths to the binaries. taki refuses to start if one is missing. |
+| `godeez` | built in | Path to a godeez binary to use instead of the built-in one. It should be the same version or close to it. |
+| `metaflac`, `flac` | looked up in `PATH` | Paths to the binaries. taki refuses to start if one is missing. |
 
 The Deezer ARL is set in the UI, with `PUT /settings/arl`, or with the `DEEZER_ARL` environment variable. One saved in the UI is stored in `<downloadDir>/.taki/arl.json`, and it is never written to the audit log.
 

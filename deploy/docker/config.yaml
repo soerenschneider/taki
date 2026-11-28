@@ -7,6 +7,5 @@ downloadDir: /downloads
 libraryDir: /library
 # Prometheus metrics at http://<container>:9090/metrics.
 metricsListen: ":9090"
-godeez: /usr/local/bin/godeez
 # Set the Deezer ARL in the UI's settings, or with the DEEZER_ARL environment
 # variable.

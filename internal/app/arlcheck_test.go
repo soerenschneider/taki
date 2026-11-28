@@ -70,14 +70,15 @@ func TestARLCheck(t *testing.T) {
 		t.Fatalf("network error must not change the verdict: %+v", h)
 	}
 
-	// Expired: downloads are refused with a reason.
+	// Expired: downloads wait.
 	f.err = deezer.ErrInvalidARL
 	a.checkARLOnce(ctx)
 	if h := a.ARLHealth(); h.Verdict != ARLRejected || !h.NeedsAttention() || h.LastError != "" {
 		t.Fatalf("rejected ARL: %+v", h)
 	}
-	if _, err := a.Download(context.Background(), "2", DownloadOptions{}); KindOf(err) != Conflict || !strings.Contains(err.Error(), "renewing") {
-		t.Fatalf("rejected ARL must block downloads: %v", err)
+	waiting, err := a.Download(context.Background(), "2", DownloadOptions{})
+	if err != nil || waiting.Status != Waiting {
+		t.Fatalf("rejected ARL must make downloads wait: %+v, %v", waiting, err)
 	}
 
 	// Subscription lapsed.
@@ -94,6 +95,9 @@ func TestARLCheck(t *testing.T) {
 	}
 	if h := a.ARLHealth(); h.Verdict != ARLValid {
 		t.Fatalf("after saving a new ARL: %+v", h)
+	}
+	if j, _ := a.Job(waiting.ID); j.Status != Queued {
+		t.Fatalf("the waiting download was not queued with the new ARL: %v", j.Status)
 	}
 	if _, err := a.Download(context.Background(), "3", DownloadOptions{}); err != nil {
 		t.Fatalf("new ARL must allow downloads: %v", err)
@@ -124,10 +128,19 @@ func TestCheckARLNowIsRateLimited(t *testing.T) {
 	}
 }
 
-func TestARLFailureTriggersCheck(t *testing.T) {
-	if !isARLFailure("Error: failed to authenticate: invalid or expired ARL cookie") {
-		t.Fatal("godeez's rejection message not recognised")
+func TestARLFailure(t *testing.T) {
+	for out, want := range map[string]ARLVerdict{
+		"Error: failed to authenticate: invalid or expired ARL cookie": ARLRejected,
+		"Error: premium account required for 'flac' quality":           ARLNoPremium,
+		"Downloaded: 1\nSkipped: 0\nFailed: 1":                         "",
+	} {
+		if got, _ := arlFailure(out); got != want {
+			t.Errorf("%q: got %q, want %q", out, got, want)
+		}
 	}
+}
+
+func TestRequestARLCheck(t *testing.T) {
 	a, _ := arlApp(t, "env-arl")
 	a.requestARLCheck()
 	a.requestARLCheck() // must not block when one is pending
@@ -135,5 +148,76 @@ func TestARLFailureTriggersCheck(t *testing.T) {
 	case <-a.arlTrigger:
 	default:
 		t.Fatal("no check requested")
+	}
+}
+
+func TestDownloadsWaitWithoutARL(t *testing.T) {
+	ctx := context.Background()
+	a, _ := arlApp(t, "")
+	job, err := a.Download(ctx, "1", DownloadOptions{})
+	if err != nil || job.Status != Waiting {
+		t.Fatalf("without an ARL: %+v, %v", job, err)
+	}
+	if len(a.queue) != 0 {
+		t.Fatal("a waiting job was queued")
+	}
+	// Waiting jobs do not keep the album busy.
+	if a.downloading("1") {
+		t.Fatal("a waiting job counts as downloading")
+	}
+
+	if _, err := a.SetARL(ctx, strings.Repeat("ab", 96)); err != nil {
+		t.Fatal(err)
+	}
+	if j, _ := a.Job(job.ID); j.Status != Queued || len(a.queue) != 1 {
+		t.Fatalf("after setting an ARL: %v, %d queued", j.Status, len(a.queue))
+	}
+}
+
+func TestQueuedJobWaitsWhenARLFails(t *testing.T) {
+	a, _ := arlApp(t, "env-arl")
+	a.checkARLOnce(context.Background())
+	job, err := a.Download(context.Background(), "1", DownloadOptions{})
+	if err != nil || job.Status != Queued {
+		t.Fatalf("%+v, %v", job, err)
+	}
+
+	// godeez finds the subscription gone, so the next job waits.
+	if !a.arlFailed("env-arl", ARLNoPremium, "no premium") {
+		t.Fatal("the failure did not make downloads wait")
+	}
+	if h := a.ARLHealth(); h.Verdict != ARLNoPremium {
+		t.Fatalf("verdict after godeez's failure: %+v", h)
+	}
+	a.run(context.Background(), <-a.queue)
+	if j, _ := a.Job(job.ID); j.Status != Waiting || j.StartedAt != nil {
+		t.Fatalf("queued job under an unusable ARL: %+v", j)
+	}
+
+	// A failure of a replaced ARL says nothing about the new one.
+	if a.arlFailed("old-arl", ARLRejected, "rejected") {
+		t.Fatal("a replaced ARL's failure made downloads wait")
+	}
+}
+
+func TestCancelJob(t *testing.T) {
+	ctx := context.Background()
+	a, _ := arlApp(t, "env-arl")
+	a.checkARLOnce(ctx)
+	queued, _ := a.Download(ctx, "1", DownloadOptions{})
+	if err := a.CancelJob(ctx, queued.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Job(queued.ID); KindOf(err) != NotFound {
+		t.Fatalf("cancelled job still there: %v", err)
+	}
+	a.run(ctx, <-a.queue) // must skip the cancelled job
+
+	a.jobs["done"] = &Job{ID: "done", AlbumID: "2", Status: Succeeded}
+	if err := a.CancelJob(ctx, "done"); KindOf(err) != Conflict {
+		t.Fatalf("cancelling a finished job: %v", err)
+	}
+	if err := a.CancelJob(ctx, "nope"); KindOf(err) != NotFound {
+		t.Fatalf("cancelling an unknown job: %v", err)
 	}
 }

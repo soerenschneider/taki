@@ -127,7 +127,7 @@ func (c *collector) Collect(ch chan<- prometheus.Metric) {
 	}
 	m := (*src).Metrics()
 
-	for _, status := range []app.JobStatus{app.Queued, app.Running} {
+	for _, status := range []app.JobStatus{app.Waiting, app.Queued, app.Running} {
 		gauge(jobs, float64(m.Jobs[status]), string(status))
 	}
 	gauge(pending, float64(m.Pending))

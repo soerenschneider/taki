@@ -76,7 +76,7 @@ func (a *App) Metrics() Metrics {
 	// Downloaded albums wait since their download, or, when its job is no
 	// longer kept, since their folder last changed.
 	downloaded := map[string]time.Time{}
-	m.Jobs = map[JobStatus]int{Queued: 0, Running: 0}
+	m.Jobs = map[JobStatus]int{Waiting: 0, Queued: 0, Running: 0}
 	a.mu.Lock()
 	for _, j := range a.jobs {
 		if !j.Done() {

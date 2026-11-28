@@ -24,7 +24,8 @@ import (
 type Release struct {
 	deezer.Album
 	Year string `json:"year"`
-	// Status is "library", "downloaded", "queued" or "missing".
+	// Status is "library", "downloaded", "queued", "waiting" (for a usable
+	// ARL) or "missing".
 	Status string `json:"status"`
 	// LibraryPath is the library album, DownloadID the downloaded one.
 	LibraryPath string `json:"libraryPath,omitempty"`
@@ -185,11 +186,12 @@ type holdings struct {
 	downloads map[string]string // title key → album ID
 	ids       map[string]bool   // IDs of downloaded albums
 	queued    map[string]bool   // IDs of albums being downloaded
+	waiting   map[string]bool   // IDs of albums waiting for a usable ARL
 }
 
 // holdings collects what the library and the downloads hold of an artist.
 func (a *App) holdings(artist string) holdings {
-	h := holdings{library: map[string]string{}, downloads: map[string]string{}, ids: map[string]bool{}, queued: map[string]bool{}}
+	h := holdings{library: map[string]string{}, downloads: map[string]string{}, ids: map[string]bool{}, queued: map[string]bool{}, waiting: map[string]bool{}}
 	key := collection.Key(artist)
 	if a.catalog != nil {
 		for _, al := range a.catalog.State().Albums {
@@ -227,7 +229,10 @@ func (a *App) holdings(artist string) holdings {
 	}
 	a.mu.Lock()
 	for _, j := range a.jobs {
-		if !j.Done() {
+		switch {
+		case j.Status == Waiting:
+			h.waiting[j.AlbumID] = true
+		case !j.Done():
 			h.queued[j.AlbumID] = true
 		}
 	}
@@ -246,6 +251,8 @@ func (h holdings) release(al deezer.Album) Release {
 	switch {
 	case h.queued[id]:
 		r.Status = "queued"
+	case h.waiting[id]:
+		r.Status = "waiting"
 	case h.library[key] != "":
 		r.Status, r.LibraryPath = "library", h.library[key]
 	case h.ids[id]:

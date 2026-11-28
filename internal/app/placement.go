@@ -591,7 +591,7 @@ func (a *App) startMove(albumID string) bool {
 		return false
 	}
 	for _, job := range a.jobs {
-		if job.AlbumID == albumID && !job.Done() {
+		if job.AlbumID == albumID && job.Active() {
 			return false
 		}
 	}

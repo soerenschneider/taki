@@ -26,7 +26,8 @@ type Config struct {
 	// edit or cover change is offered or accepted. Moving new downloads in
 	// still works.
 	LibraryReadOnly bool `yaml:"libraryReadOnly"`
-	// Godeez is the path to the godeez binary.
+	// Godeez is the path to a godeez binary to use instead of the one built
+	// into taki. Empty, the default, uses the built-in one.
 	Godeez string `yaml:"godeez"`
 	// Metaflac is the path to the metaflac binary.
 	Metaflac string `yaml:"metaflac"`
@@ -62,7 +63,6 @@ func Load(path string) (*Config, error) {
 
 	cfg := Config{
 		Listen:   ":8080",
-		Godeez:   "godeez",
 		Metaflac: "metaflac",
 		Flac:     "flac",
 
@@ -120,7 +120,11 @@ func Load(path string) (*Config, error) {
 	}
 
 	// Fail at startup rather than on the first download or verification.
-	for name, bin := range map[string]*string{"godeez": &cfg.Godeez, "metaflac": &cfg.Metaflac, "flac": &cfg.Flac} {
+	bins := map[string]*string{"metaflac": &cfg.Metaflac, "flac": &cfg.Flac}
+	if cfg.Godeez != "" {
+		bins["godeez"] = &cfg.Godeez
+	}
+	for name, bin := range bins {
 		path, err := exec.LookPath(*bin)
 		if err != nil {
 			return nil, fmt.Errorf("config: %s: %w", name, err)

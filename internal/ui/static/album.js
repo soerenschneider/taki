@@ -166,14 +166,13 @@ document.addEventListener("click", (event) => {
 });
 
 // The download box downloads an album ID or link, and searches Deezer for
-// anything else; its button says which. Downloading stays off while no ARL
-// is usable, searching does not need one.
+// anything else; its button says which. While no ARL is usable, downloads
+// are saved for later.
 function syncDownloadButton(input) {
   const button = input.form.querySelector("[data-download-button]");
   const v = input.value.trim();
   const download = /^[0-9]+$/.test(v) || /deezer\.[a-z.]+\/.*album\/[0-9]+/.test(v) || /\/album\/[0-9]+/.test(v);
-  button.textContent = download ? "Download" : "Search";
-  button.disabled = download && button.hasAttribute("data-blocked");
+  button.textContent = !download ? "Search" : button.hasAttribute("data-blocked") ? "Save for later" : "Download";
 }
 document.addEventListener("input", (event) => {
   if (event.target.matches && event.target.matches("[data-download-input]")) syncDownloadButton(event.target);

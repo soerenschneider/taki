@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# Build taki and godeez as static binaries. Keep in sync with the
+# Build taki, which includes godeez, as a static binary. Keep in sync with the
 # toolchain in go.mod, otherwise the build downloads that toolchain. The build
 # stage runs on the build host and cross-compiles, so no emulation is needed.
 FROM --platform=$BUILDPLATFORM golang:1.27.4 AS build
@@ -12,19 +12,16 @@ ARG VERSION=dev
 ARG TARGETOS
 ARG TARGETARCH
 
-# renovate: datasource=github-releases depName=mathismqn/godeez
-ARG GODEEZ_VERSION=v1.5.1
 # Same flags as the release binaries built with the Makefile.
-RUN GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" make compile VERSION="${VERSION}" OUTPUT=/out/taki \
- && GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" make compile-godeez GODEEZ_VERSION="${GODEEZ_VERSION}" OUTPUT=/out
+RUN GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" make compile VERSION="${VERSION}" OUTPUT=/out/taki
 
-# The runtime: the two binaries, flac and metaflac, and nothing to log in
+# The runtime: taki, flac and metaflac, and nothing to log in
 # with. Downloads and the library are volumes; everything else is read-only.
 FROM alpine:3.24.3
 RUN apk add --no-cache ca-certificates flac tzdata \
  && addgroup -S -g 1000 taki \
  && adduser -S -D -H -u 1000 -G taki -h /nonexistent -s /sbin/nologin taki
-COPY --from=build /out/taki /out/godeez /usr/local/bin/
+COPY --from=build /out/taki /usr/local/bin/
 COPY deploy/docker/config.yaml /etc/taki/config.yaml
 USER taki:taki
 VOLUME ["/downloads", "/library"]

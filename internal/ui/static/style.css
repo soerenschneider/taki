@@ -407,7 +407,7 @@ main:has(.dl-box) { max-width: 1000px; }
 .job-art { display: block; aspect-ratio: 1; border-radius: 6px; overflow: hidden; background: var(--line); }
 .job-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .job-art .no-art { font-size: 1.4rem; }
-.job-card.queued .job-art, .job-card.running .job-art { opacity: .7; }
+.job-card.waiting .job-art, .job-card.queued .job-art, .job-card.running .job-art { opacity: .7; }
 .job-main { min-width: 0; }
 .job-main p { margin: 0; }
 .job-title { font-weight: 600; overflow-wrap: anywhere; }
@@ -416,7 +416,7 @@ main:has(.dl-box) { max-width: 1000px; }
 .job-title .muted { font-weight: 400; }
 .job-state { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; font-size: .88rem; margin-top: 2px !important; }
 .job-status { display: inline-flex; gap: 5px; align-items: center; font-weight: 600; }
-.job-card.queued .job-status { color: var(--muted); }
+.job-card.waiting .job-status, .job-card.queued .job-status { color: var(--muted); }
 .job-card.running .job-status { color: var(--accent); }
 .job-card.succeeded .job-status { color: var(--ok); }
 .job-card.failed .job-status { color: var(--err); }

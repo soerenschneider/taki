@@ -58,6 +58,10 @@ type DownloadOptions struct {
 type JobStatus string
 
 const (
+	// Waiting jobs wait for an ARL that can download FLAC: none is
+	// configured, or the one in use was rejected or lost its premium
+	// subscription. They are queued once the ARL checks out again.
+	Waiting   JobStatus = "waiting"
 	Queued    JobStatus = "queued"
 	Running   JobStatus = "running"
 	Succeeded JobStatus = "succeeded"
@@ -131,6 +135,12 @@ func (a *App) nameJob(jobID, albumID string) {
 // Done reports whether the job has finished, successfully or not.
 func (j Job) Done() bool {
 	return j.Status == Succeeded || j.Status == Failed
+}
+
+// Active reports whether the job is queued or running, so it is about to
+// write or writing the album's folder; a waiting job is not.
+func (j Job) Active() bool {
+	return j.Status == Queued || j.Status == Running
 }
 
 type Album = library.Album
@@ -279,13 +289,11 @@ func (a *App) followIndex() {
 	}
 }
 
-// Download queues a download of the album.
+// Download queues a download of the album. While no ARL can download FLAC,
+// the job waits instead and is queued once one can.
 func (a *App) Download(ctx context.Context, albumID string, opts DownloadOptions) (Job, error) {
 	if err := validateAlbumID(albumID); err != nil {
 		return Job{}, err
-	}
-	if a.creds.ARL() == "" {
-		return Job{}, errorf(Conflict, "no Deezer ARL configured; set one in the settings first")
 	}
 
 	job := &Job{
@@ -300,21 +308,75 @@ func (a *App) Download(ctx context.Context, albumID string, opts DownloadOptions
 	defer a.saveJobs() // after the unlock below
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if err := a.arlBlocksDownload(); err != nil {
-		return Job{}, err
-	}
 	if a.moving[albumID] {
 		return Job{}, errorf(Conflict, "album is being moved to the library")
 	}
-	select {
-	case a.queue <- job.ID:
-	default:
-		return Job{}, errorf(Conflict, "download queue is full")
+	if a.downloadsWait() {
+		job.Status = Waiting
+	} else {
+		select {
+		case a.queue <- job.ID:
+		default:
+			return Job{}, errorf(Conflict, "download queue is full")
+		}
 	}
 	a.jobs[job.ID] = job
 	go a.nameJob(job.ID, albumID)
-	a.record(ctx, audit.Event{Action: "download.queued", AlbumID: albumID, JobID: job.ID, Data: map[string]bool{"bpm": opts.BPM, "genre": opts.Genre}}, nil)
+	a.record(ctx, audit.Event{Action: "download.queued", AlbumID: albumID, JobID: job.ID,
+		Data: map[string]bool{"bpm": opts.BPM, "genre": opts.Genre, "waiting": job.Status == Waiting}}, nil)
 	return *job, nil
+}
+
+// CancelJob removes a job that has not started yet, waiting or queued.
+func (a *App) CancelJob(ctx context.Context, id string) error {
+	a.mu.Lock()
+	job, ok := a.jobs[id]
+	if !ok {
+		a.mu.Unlock()
+		return errorf(NotFound, "job not found")
+	}
+	if job.Status != Waiting && job.Status != Queued {
+		a.mu.Unlock()
+		return errorf(Conflict, "only a job that has not started yet can be removed")
+	}
+	// A queued job's ID stays in the queue; run skips it.
+	delete(a.jobs, id)
+	albumID := job.AlbumID
+	a.mu.Unlock()
+	a.saveJobs()
+	a.record(ctx, audit.Event{Action: "download.cancelled", AlbumID: albumID, JobID: id}, nil)
+	return nil
+}
+
+// startWaiting queues the waiting jobs, oldest first, once downloads need
+// not wait any longer. Jobs the full queue has no room for keep waiting.
+func (a *App) startWaiting() {
+	a.mu.Lock()
+	if a.downloadsWait() {
+		a.mu.Unlock()
+		return
+	}
+	var waiting []*Job
+	for _, j := range a.jobs {
+		if j.Status == Waiting {
+			waiting = append(waiting, j)
+		}
+	}
+	slices.SortFunc(waiting, func(x, y *Job) int { return x.CreatedAt.Compare(y.CreatedAt) })
+	started := 0
+	for _, j := range waiting {
+		select {
+		case a.queue <- j.ID:
+			j.Status = Queued
+			started++
+		default:
+		}
+	}
+	a.mu.Unlock()
+	if started > 0 {
+		log.Printf("queued %s that waited for a usable ARL", plural(started, "download"))
+		a.saveJobs()
+	}
 }
 
 func (a *App) Job(id string) (Job, error) {
@@ -633,7 +695,7 @@ func (a *App) downloading(albumID string) bool {
 		return true
 	}
 	for _, job := range a.jobs {
-		if job.AlbumID == albumID && !job.Done() {
+		if job.AlbumID == albumID && job.Active() {
 			return true
 		}
 	}
@@ -654,6 +716,17 @@ func (a *App) work(ctx context.Context) {
 func (a *App) run(ctx context.Context, id string) {
 	a.mu.Lock()
 	job := a.jobs[id]
+	if job == nil || job.Status != Queued { // cancelled
+		a.mu.Unlock()
+		return
+	}
+	// The ARL may have become unusable since the job was queued.
+	if a.downloadsWait() {
+		job.Status = Waiting
+		a.mu.Unlock()
+		a.saveJobs()
+		return
+	}
 	started := time.Now().UTC()
 	job.Status = Running
 	job.StartedAt = &started
@@ -668,8 +741,15 @@ func (a *App) run(ctx context.Context, id string) {
 	log.Printf("job %s: downloading album %s", id, albumID)
 	arl := a.creds.ARL()
 	res, err := a.runner.DownloadAlbum(ctx, arl, albumID, opts)
-	if err != nil && isARLFailure(res.Output) {
-		a.requestARLCheck()
+	if err != nil {
+		if verdict, msg := arlFailure(res.Output); verdict != "" && a.arlFailed(arl, verdict, msg) {
+			// Nothing was downloaded: godeez checks the account first.
+			a.mu.Lock()
+			job.Status, job.StartedAt = Waiting, nil
+			a.mu.Unlock()
+			log.Printf("job %s: waits for a usable ARL: %s", id, msg)
+			return
+		}
 	}
 	output := cleanOutput(res.Output, arl)
 	verified := 0
@@ -842,6 +922,7 @@ func (a *App) SetARL(ctx context.Context, arl string) (credentials.Status, error
 		return credentials.Status{}, fmt.Errorf("save ARL: %w", err)
 	}
 	a.recordARL(arl, acct)
+	a.startWaiting()
 	a.record(ctx, audit.Event{Action: "arl.set", Data: map[string]any{"accountId": acct.ID, "accountName": acct.Name}}, nil)
 	log.Printf("saved ARL of Deezer account %d (%s)", acct.ID, acct.Name)
 	return a.creds.Status(), nil

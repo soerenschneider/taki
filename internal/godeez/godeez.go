@@ -1,7 +1,10 @@
 // Package godeez runs the godeez CLI (https://github.com/mathismqn/godeez).
 //
 // godeez keeps its download logic in internal packages, so it cannot be used
-// as a library; the CLI is its only interface.
+// as a library; the CLI is its only interface. Its cmd package can be
+// imported, though, so taki carries godeez and runs itself as godeez (see
+// Main). A separate process keeps every download's HOME and environment
+// apart and lets a job be cancelled by killing it.
 package godeez
 
 import (
@@ -25,7 +28,8 @@ type Options struct {
 	Genre bool
 }
 
-// Runner invokes a godeez binary that downloads into a chosen directory.
+// Runner invokes godeez, built in or a binary, to download into a chosen
+// directory.
 //
 // godeez always writes to $HOME/Music/GoDeez, so the Runner gives it a private
 // HOME in which Music/GoDeez is a symlink to the download directory. That
@@ -33,14 +37,26 @@ type Options struct {
 // always passes the ARL in DEEZER_ARL, and godeez never falls back to stored
 // credentials when that is set.
 type Runner struct {
-	bin       string
+	bin string
+	// args come before godeez's own: the Subcommand for the built-in one.
+	args      []string
 	outputDir string
 	home      string
 }
 
 // NewRunner prepares the private HOME under outputDir/.taki. godeez skips
 // dot directories when it scans its library, so this does not show up there.
+// An empty bin runs the godeez built into taki.
 func NewRunner(bin, outputDir string) (*Runner, error) {
+	var args []string
+	if bin == "" {
+		self, err := os.Executable()
+		if err != nil {
+			return nil, fmt.Errorf("find taki binary for built-in godeez: %w", err)
+		}
+		bin, args = self, []string{Subcommand}
+	}
+
 	home := filepath.Join(outputDir, ".taki", "home")
 	music := filepath.Join(home, "Music")
 	if err := os.MkdirAll(music, 0o755); err != nil {
@@ -57,7 +73,7 @@ func NewRunner(bin, outputDir string) (*Runner, error) {
 		}
 	}
 
-	return &Runner{bin: bin, outputDir: outputDir, home: home}, nil
+	return &Runner{bin: bin, args: args, outputDir: outputDir, home: home}, nil
 }
 
 // Result is the outcome of a godeez run.
@@ -79,7 +95,7 @@ func (r *Runner) DownloadAlbum(ctx context.Context, arl, albumID string, opts Op
 		return Result{}, errors.New("no Deezer ARL configured")
 	}
 
-	args := []string{"download", "album", "--quality", "flac", "--strict"}
+	args := append(slices.Clone(r.args), "download", "album", "--quality", "flac", "--strict")
 	if opts.BPM {
 		args = append(args, "--bpm")
 	}
