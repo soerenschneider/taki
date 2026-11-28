@@ -159,10 +159,10 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
-	if err := server.Register(mux, core); err != nil {
+	if err := server.Register(mux, core, cfg.BasePath); err != nil {
 		log.Fatal(err)
 	}
-	ui.New(core).Register(mux)
+	ui.New(core, cfg.BasePath).Register(mux)
 	health.Register(mux, core)
 
 	// Metrics get a server of their own, so they can be reached on another
@@ -191,7 +191,7 @@ func main() {
 		// Rejects cross-origin browser requests that change state, so another
 		// site cannot start downloads or edit tags through a visitor's browser.
 		// Non-browser clients such as curl send no Origin and are unaffected.
-		Handler:           http.NewCrossOriginProtection().Handler(limitBody(withActor(mux))),
+		Handler:           underBasePath(cfg.BasePath, http.NewCrossOriginProtection().Handler(limitBody(withActor(mux))), core),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -205,7 +205,7 @@ func main() {
 		_ = httpServer.Shutdown(shutdownCtx)
 	}()
 
-	log.Printf("taki %s listening on %s (UI at /ui/), downloading to %s", version, cfg.Listen, cfg.DownloadDir)
+	log.Printf("taki %s listening on %s (UI at %s/ui/), downloading to %s", version, cfg.Listen, cfg.BasePath, cfg.DownloadDir)
 	log.Printf("audit log: %s", cfg.AuditLog)
 	if coll != nil {
 		log.Printf("library: %s", cfg.LibraryDir)
@@ -215,6 +215,22 @@ func main() {
 	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+}
+
+// underBasePath serves h under the base path, which it strips from the
+// requests, so the handlers see the paths as at /. /healthz and /readyz
+// stay at / too, for health checks that do not know the base path, and /
+// redirects to the UI.
+func underBasePath(base string, h http.Handler, core *app.App) http.Handler {
+	if base == "" {
+		return h
+	}
+	mux := http.NewServeMux()
+	mux.Handle(base+"/", http.StripPrefix(base, h))
+	mux.Handle(base, http.RedirectHandler(base+"/", http.StatusMovedPermanently))
+	mux.Handle("GET /{$}", http.RedirectHandler(base+"/ui/", http.StatusFound))
+	health.Register(mux, core)
+	return mux
 }
 
 // limitBody caps request bodies. The largest legitimate one is a cover

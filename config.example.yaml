@@ -1,6 +1,11 @@
 ---
 # Address the HTTP server listens on.
 listen: ":8080"
+# Path prefix to serve taki under, e.g. /taki behind a reverse proxy that
+# forwards /taki/ unchanged (without stripping the prefix). The UI is then at
+# /taki/ui/ and the API at /taki/albums etc.; /healthz and /readyz are also
+# served at /. Empty or missing serves taki at /.
+# basePath: /taki
 # Where albums are downloaded to, one directory per album. Relative paths are
 # relative to this file.
 downloadDir: /home/taki/dl

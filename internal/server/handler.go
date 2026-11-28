@@ -20,7 +20,7 @@ import (
 // required fields and additionalProperties: false are enforced; for
 // example, a download request asking for "quality": "mp3_320" is rejected
 // instead of silently ignored.
-func Register(mux *http.ServeMux, core *app.App) error {
+func Register(mux *http.ServeMux, core *app.App, basePath string) error {
 	spec, err := api.GetSpec()
 	if err != nil {
 		return fmt.Errorf("load OpenAPI spec: %w", err)
@@ -39,7 +39,7 @@ func Register(mux *http.ServeMux, core *app.App) error {
 		},
 	})
 
-	strict := api.NewStrictHandlerWithOptions(New(core), nil, api.StrictHTTPServerOptions{
+	strict := api.NewStrictHandlerWithOptions(New(core, basePath), nil, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
 			writeError(w, http.StatusBadRequest, err.Error())
 		},

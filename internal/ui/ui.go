@@ -61,9 +61,14 @@ var deezerAlbumURL = regexp.MustCompile(`/album/([0-9]+)`)
 type UI struct {
 	app  *app.App
 	tmpl *template.Template
+	// base is the path prefix taki is served under, e.g. "/taki"; empty
+	// at /. Handlers see paths without it; render adds it to the links.
+	base string
 }
 
-func New(a *app.App) *UI {
+// New returns the UI of a; basePath is the prefix taki is served under,
+// empty at /.
+func New(a *app.App, basePath string) *UI {
 	funcs := template.FuncMap{
 		"ago": func(t time.Time) string {
 			return time.Since(t).Round(time.Second).String() + " ago"
@@ -104,6 +109,7 @@ func New(a *app.App) *UI {
 	return &UI{
 		app:  a,
 		tmpl: template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html")),
+		base: basePath,
 	}
 }
 
@@ -111,7 +117,7 @@ func New(a *app.App) *UI {
 func (u *UI) Register(mux *http.ServeMux) {
 	static, _ := fs.Sub(staticFS, "static")
 	mux.Handle("GET /ui/static/", http.StripPrefix("/ui/static/", http.FileServerFS(static)))
-	mux.Handle("GET /{$}", http.RedirectHandler("/ui/", http.StatusFound))
+	mux.Handle("GET /{$}", http.RedirectHandler(u.base+"/ui/", http.StatusFound))
 
 	mux.HandleFunc("GET /ui/{$}", u.index)
 	mux.HandleFunc("POST /ui/downloads", u.download)
@@ -1274,10 +1280,20 @@ func (u *UI) render(w http.ResponseWriter, status int, name string, data any) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	out := buf.Bytes()
+	if u.base != "" {
+		out = linkAttr.ReplaceAll(out, []byte("${1}"+u.base+"${2}"))
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	_, _ = buf.WriteTo(w)
+	_, _ = w.Write(out)
 }
+
+// linkAttr matches an attribute linking to a path of taki's, as
+// html/template writes it, up to the path's first character. Templates and
+// handlers build links from /, and render puts the base path in front.
+// html/template escapes quotes in text, so only real attributes match.
+var linkAttr = regexp.MustCompile(`(\s(?:href|src|action|hx-get|hx-post|hx-put|hx-patch|hx-delete)=")(/[^/])`)
 
 // brief joins the first three names and counts the rest.
 func brief(names []string) string {

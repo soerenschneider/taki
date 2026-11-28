@@ -340,7 +340,7 @@ func (u *UI) libraryStatusFragment(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Query().Get("watch") != "" && !s.Scanning {
 		if next != "" {
-			w.Header().Set("HX-Redirect", next)
+			w.Header().Set("HX-Redirect", u.base+next)
 		} else {
 			w.Header().Set("HX-Refresh", "true")
 		}

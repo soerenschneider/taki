@@ -35,7 +35,7 @@ func (u *UI) browse(w http.ResponseWriter, r *http.Request, v *libraryView, albu
 	v.View = q.Get("view")
 	switch v.View {
 	case viewArtists, viewAlbums:
-		http.SetCookie(w, &http.Cookie{Name: viewCookie, Value: v.View, Path: "/ui/library", MaxAge: 365 * 24 * 60 * 60,
+		http.SetCookie(w, &http.Cookie{Name: viewCookie, Value: v.View, Path: u.base + "/ui/library", MaxAge: 365 * 24 * 60 * 60,
 			HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	default:
 		v.View = viewArtists

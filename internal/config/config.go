@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -16,6 +18,9 @@ import (
 type Config struct {
 	// Listen is the HTTP listen address.
 	Listen string `yaml:"listen"`
+	// BasePath serves taki under a path prefix, e.g. "/taki" behind a
+	// reverse proxy that forwards /taki/ unchanged. Empty serves it at /.
+	BasePath string `yaml:"basePath"`
 	// DownloadDir is where godeez stores albums, one directory per album.
 	DownloadDir string `yaml:"downloadDir"`
 	// LibraryDir is the permanent library albums are moved to, laid out as
@@ -54,6 +59,8 @@ type Config struct {
 	AuditLog string `yaml:"auditLog"`
 }
 
+var basePathPattern = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+)+$`)
+
 // Load reads the YAML file at path, applies defaults, and creates DownloadDir.
 func Load(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
@@ -76,6 +83,10 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("parse config %s: %w", path, err)
 	}
 
+	cfg.BasePath = strings.TrimSuffix(cfg.BasePath, "/")
+	if cfg.BasePath != "" && !basePathPattern.MatchString(cfg.BasePath) {
+		return nil, fmt.Errorf("config: basePath %q must look like /taki: slash-separated letters, digits, '.', '_', '~' or '-'", cfg.BasePath)
+	}
 	if cfg.MetricsListen != "" && cfg.MetricsListen == cfg.Listen {
 		return nil, fmt.Errorf("config: metricsListen %q must differ from listen", cfg.MetricsListen)
 	}
