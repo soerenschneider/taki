@@ -333,11 +333,12 @@
 {{if eq .Status "library"}}<a class="state-chip is-library" href="/ui/library/album?path={{.LibraryPath}}">✓ In library</a>
 {{else if eq .Status "downloaded"}}<a class="state-chip is-downloaded" href="/ui/albums/{{.DownloadID}}">Downloaded · review</a>
 {{else if eq .Status "queued"}}<span class="state-chip is-queued">Downloading…</span>
+{{else if eq .Status "waiting"}}<span class="state-chip is-queued" title="Starts once the Deezer ARL can download FLAC">Saved for later</span>
 {{else}}<button type="button" class="fix release-download" hx-post="/ui/releases/download" hx-vals='{{json (dict "album" (printf "%d" .ID))}}'
   hx-target="closest .release-state" hx-disabled-elt="this">Download</button>{{end}}
 {{end}}
 
-{{define "release-queued"}}<span class="state-chip is-queued">✓ Queued</span>{{end}}
+{{define "release-queued"}}<span class="state-chip is-queued">{{if eq .Status "waiting"}}✓ Saved for later{{else}}✓ Queued{{end}}</span>{{end}}
 
 {{define "library-choices"}}{{with .}}
 <div class="library-choices">

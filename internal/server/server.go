@@ -115,6 +115,20 @@ func (s *Server) GetJob(_ context.Context, req api.GetJobRequestObject) (api.Get
 	return api.GetJob200JSONResponse(toJob(job)), nil
 }
 
+func (s *Server) CancelJob(ctx context.Context, req api.CancelJobRequestObject) (api.CancelJobResponseObject, error) {
+	err := s.app.CancelJob(ctx, req.JobId)
+	switch app.KindOf(err) {
+	case app.NotFound:
+		return api.CancelJob404JSONResponse{Message: err.Error()}, nil
+	case app.Conflict:
+		return api.CancelJob409JSONResponse{Message: err.Error()}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return api.CancelJob204Response{}, nil
+}
+
 func toJob(j app.Job) api.Job {
 	job := api.Job{
 		Id:         j.ID,

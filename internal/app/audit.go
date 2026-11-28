@@ -20,7 +20,7 @@ type TagChange struct {
 // count their failures from the start; a test keeps the list complete.
 var Actions = []string{
 	"album.moved", "arl.deleted", "arl.set", "arl.verdict", "cover.set",
-	"download-options.changed", "download.finished", "download.queued",
+	"download-options.changed", "download.cancelled", "download.finished", "download.queued",
 	"library.cover-saved", "library.cover.set", "library.folder-removed", "library.moved",
 	"library.renamed", "library.replaygain", "library.tags.set", "library.tracks.set",
 	"rules.applied", "rules.changed", "tags.set", "tracks.set",

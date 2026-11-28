@@ -116,6 +116,7 @@ func (u *UI) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /ui/{$}", u.index)
 	mux.HandleFunc("POST /ui/downloads", u.download)
 	mux.HandleFunc("GET /ui/jobs/{id}", u.job)
+	mux.HandleFunc("DELETE /ui/jobs/{id}", u.cancelJob)
 	mux.HandleFunc("GET /ui/albums", u.albums)
 	mux.HandleFunc("GET /ui/albums/{id}", u.album)
 	mux.HandleFunc("PATCH /ui/albums/{id}/metadata", u.updateMetadata)
@@ -219,6 +220,16 @@ func (u *UI) job(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("HX-Trigger", "albums-changed")
 	}
 	u.render(w, http.StatusOK, "job", u.jobView(r.Context(), job))
+}
+
+// cancelJob removes a job that has not started; the empty answer removes
+// its card.
+func (u *UI) cancelJob(w http.ResponseWriter, r *http.Request) {
+	if err := u.app.CancelJob(r.Context(), r.PathValue("id")); err != nil {
+		u.fail(w, err, "")
+		return
+	}
+	w.WriteHeader(http.StatusOK)
 }
 
 func (u *UI) albums(w http.ResponseWriter, r *http.Request) {

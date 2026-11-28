@@ -4,7 +4,7 @@
   <p class="muted">New albums land here first. Review their tags and cover, then move them into your library.</p>
 </div>
 {{if eq .ARL.Source "none"}}
-<p class="banner">No Deezer ARL is configured, so downloads are disabled. <a href="/ui/settings">Set one in the settings.</a></p>
+<p class="banner">No Deezer ARL is configured, so downloads wait until one is set. <a href="/ui/settings">Set one in the settings.</a></p>
 {{end}}
 
 <section class="dl-box">
@@ -106,7 +106,7 @@
 
 {{define "job"}}
 <article id="job-{{.ID}}" class="job-card {{.Status}}"
-  {{if not .Done}}hx-get="/ui/jobs/{{.ID}}" hx-trigger="every 2s" hx-swap="outerHTML"{{end}}>
+  {{if not .Done}}hx-get="/ui/jobs/{{.ID}}" hx-trigger="every {{if eq .Status "waiting"}}30s{{else}}2s{{end}}" hx-swap="outerHTML"{{end}}>
   <span class="job-art">{{template "download-art" .Art}}</span>
   <div class="job-main">
     <p class="job-title">
@@ -118,14 +118,16 @@
     </p>
     <p class="job-state">
       <span class="job-status">{{template "job-icon" .Status}}
-        {{if eq .Status "queued"}}Waiting{{else if eq .Status "running"}}Downloading and verifying…{{else if eq .Status "succeeded"}}Downloaded{{else}}Failed{{end}}</span>
-      <span class="muted">{{if eq .Status "succeeded"}}{{plural .VerifiedFiles "file"}} verified · {{end}}{{if eq .Status "queued"}}queued {{ago .CreatedAt}}{{else}}started {{ago .Started}}{{end}}{{if .Options.Genre}} · genre{{end}}{{if .Options.BPM}} · BPM{{end}}</span>
+        {{if eq .Status "waiting"}}Saved for later{{else if eq .Status "queued"}}Waiting{{else if eq .Status "running"}}Downloading and verifying…{{else if eq .Status "succeeded"}}Downloaded{{else}}Failed{{end}}</span>
+      <span class="muted">{{if eq .Status "succeeded"}}{{plural .VerifiedFiles "file"}} verified · {{end}}{{if eq .Status "waiting"}}starts once the ARL can download FLAC · added {{ago .CreatedAt}}{{else if eq .Status "queued"}}queued {{ago .CreatedAt}}{{else}}started {{ago .Started}}{{end}}{{if .Options.Genre}} · genre{{end}}{{if .Options.BPM}} · BPM{{end}}</span>
     </p>
     {{if eq .Status "running"}}<div class="job-progress" role="progressbar" aria-label="Downloading"><span></span></div>{{end}}
     {{with .Problem}}<p class="tl-error">{{.}}</p>{{end}}
     {{if .Output}}<details class="job-output"><summary>godeez output{{if eq .Status "succeeded"}} and verification{{end}}</summary>{{with .Error}}<p class="error">{{.}}</p>{{end}}<pre>{{.Output}}</pre></details>{{end}}
   </div>
-  {{if eq .Status "succeeded"}}
+  {{if or (eq .Status "waiting") (eq .Status "queued")}}
+  <div class="job-actions"><button type="button" class="link" hx-delete="/ui/jobs/{{.ID}}" hx-target="closest .job-card" hx-swap="outerHTML">Remove</button></div>
+  {{else if eq .Status "succeeded"}}
   <div class="job-actions">{{if .Gone}}{{with .MovedTo}}<a class="button secondary-button" href="/ui/library/album?path={{.}}">In library ›</a>{{end}}
     <a class="muted job-history" href="/ui/log?album={{.AlbumID}}">History</a>{{else}}<a class="button" href="/ui/albums/{{.AlbumID}}">Review &amp; move</a>{{end}}</div>
   {{end}}
@@ -133,7 +135,8 @@
 {{end}}
 
 {{define "job-icon"}}<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-{{- if eq . "queued"}}<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>
+{{- if eq . "waiting"}}<path d="M7 4h10M7 20h10M8 4c0 4 8 4 8 8s-8 4-8 8M16 4c0 4-8 4-8 8s8 4 8 8"/>
+{{- else if eq . "queued"}}<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>
 {{- else if eq . "running"}}<path class="spin" d="M12 3.5a8.5 8.5 0 1 1-8.5 8.5"/>
 {{- else if eq . "succeeded"}}<path d="m5 12.5 4.5 4.5L19 7.5"/>
 {{- else}}<path d="m6.5 6.5 11 11m0-11-11 11"/>{{end -}}

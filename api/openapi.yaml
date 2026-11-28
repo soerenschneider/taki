@@ -32,8 +32,11 @@ paths:
         track then carries the same front cover, it is also saved in the album
         folder as cover.jpg or cover.png, after its content; failing to save it
         is noted in the job output but does not fail the job. Downloads run one
-        at a time; poll the returned job for progress. Requires a Deezer ARL with a
-        premium subscription (PUT /settings/arl).
+        at a time; poll the returned job for progress. Downloading requires a
+        Deezer ARL with a premium subscription (PUT /settings/arl). While none
+        is configured, or the last check found the ARL rejected or without
+        premium, the job is created with status waiting and queued once the ARL
+        checks out again.
       parameters:
         - $ref: "#/components/parameters/AlbumId"
       requestBody:
@@ -61,7 +64,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "409":
-          description: No Deezer ARL is configured, or the queue is full.
+          description: The album is being moved to the library, or the queue is full.
           content:
             application/json:
               schema:
@@ -652,15 +655,15 @@ paths:
                 items:
                   $ref: "#/components/schemas/Job"
   /jobs/{jobId}:
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema:
+          type: string
     get:
       operationId: getJob
       summary: Get a download job
-      parameters:
-        - name: jobId
-          in: path
-          required: true
-          schema:
-            type: string
       responses:
         "200":
           description: The job.
@@ -670,6 +673,25 @@ paths:
                 $ref: "#/components/schemas/Job"
         "404":
           description: Job not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      operationId: cancelJob
+      summary: Remove a download that has not started
+      description: Removes a waiting or queued job. Running and finished jobs cannot be removed.
+      responses:
+        "204":
+          description: Job removed.
+        "404":
+          description: Job not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: The job has started already.
           content:
             application/json:
               schema:
@@ -1143,7 +1165,10 @@ components:
           type: string
         status:
           type: string
-          enum: [queued, running, succeeded, failed]
+          enum: [waiting, queued, running, succeeded, failed]
+          description: >
+            waiting jobs wait for an ARL that can download FLAC and are queued
+            once the ARL checks out again.
         options:
           $ref: "#/components/schemas/DownloadOptions"
         createdAt:

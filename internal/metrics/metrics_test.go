@@ -65,6 +65,7 @@ taki_build_info{version="v1.2.3"} 1
 # TYPE taki_jobs gauge
 taki_jobs{status="queued"} 3
 taki_jobs{status="running"} 1
+taki_jobs{status="waiting"} 0
 # HELP taki_library_albums Albums in the library.
 # TYPE taki_library_albums gauge
 taki_library_albums 44

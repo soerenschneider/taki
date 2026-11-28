@@ -115,9 +115,16 @@ func (a *App) watchARL(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// checkARLOnce asks Deezer about the ARL in use and records the answer. It
-// reports false only when Deezer could not be reached.
+// checkARLOnce asks Deezer about the ARL in use, records the answer, and
+// queues the waiting downloads if the ARL can download FLAC. It reports
+// false only when Deezer could not be reached.
 func (a *App) checkARLOnce(ctx context.Context) bool {
+	reachable := a.recordARLCheck(ctx)
+	a.startWaiting()
+	return reachable
+}
+
+func (a *App) recordARLCheck(ctx context.Context) bool {
 	arl := a.creds.ARL()
 	fp := fingerprint(arl)
 	if arl == "" {
@@ -184,22 +191,65 @@ func (a *App) recordARL(arl string, acct deezer.Account) {
 	a.arl.setVerdict(ARLValid, "", &acct, now)
 }
 
-// arlBlocksDownload returns why downloads cannot start, if the last check
-// found the ARL unusable. a.mu must be held.
-func (a *App) arlBlocksDownload() error {
-	if a.arl.fingerprint != fingerprint(a.creds.ARL()) || !a.arl.NeedsAttention() {
-		return nil
+// downloadsWait reports whether downloads have to wait for an ARL that can
+// download FLAC: none is configured, or the last check found the one in use
+// unusable. a.mu must be held.
+func (a *App) downloadsWait() bool {
+	arl := a.creds.ARL()
+	return arl == "" || a.arl.fingerprint == fingerprint(arl) && a.arl.NeedsAttention()
+}
+
+// arlFailure reports whether godeez failed because of the ARL, and the
+// verdict that calls for: Deezer refused it, or its account cannot
+// download FLAC.
+func arlFailure(output string) (ARLVerdict, string) {
+	switch {
+	case strings.Contains(output, deezerARLRejection):
+		return ARLRejected, "Deezer refused the ARL cookie during a download; it is invalid or expired"
+	case strings.Contains(output, deezerNoPremium):
+		return ARLNoPremium, "godeez found that the Deezer account has no premium subscription, which FLAC downloads require"
 	}
-	return errorf(Conflict, "the Deezer ARL needs renewing: %s (checked %s); set a new one in the settings",
-		a.arl.Message, a.arl.CheckedAt.Local().Format("Jan 2 15:04"))
+	return "", ""
 }
 
-// isARLFailure reports whether godeez failed because Deezer refused the ARL.
-func isARLFailure(output string) bool {
-	return strings.Contains(output, deezerARLRejection)
-}
+// How godeez reports a refused ARL and an account without premium.
+const (
+	deezerARLRejection = "invalid or expired ARL cookie"
+	deezerNoPremium    = "premium account required"
+)
 
-// deezerARLRejection is how godeez reports a refused ARL.
-const deezerARLRejection = "invalid or expired ARL cookie"
+// arlFailed records the verdict of a download that godeez refused to
+// start because of the ARL, and reports whether downloads now wait. The
+// verdict holds until the next check finds the ARL usable again; asking
+// Deezer right away could find it usable at once and start the download,
+// to fail, over and over.
+func (a *App) arlFailed(arl string, verdict ARLVerdict, msg string) bool {
+	fp := fingerprint(arl)
+	now := time.Now()
+	ctx := a.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if fingerprint(a.creds.ARL()) != fp {
+		return false // replaced meanwhile; the download can run with the new one
+	}
+	if a.arl.fingerprint != fp {
+		a.arl = arlState{ARLHealth: ARLHealth{Verdict: ARLUnchecked}, fingerprint: fp}
+	}
+	prev, acct := a.arl.Verdict, a.arl.Account
+	if verdict == ARLRejected {
+		acct = nil
+	}
+	a.arl.LastAttemptAt = now
+	a.arl.setVerdict(verdict, msg, acct, now)
+	if prev != verdict {
+		log.Printf("ARL: %s -> %s %s", prev, verdict, msg)
+		a.audit.Write(ctx, audit.Event{Action: "arl.verdict", Data: map[string]any{"from": prev, "to": verdict, "message": msg}})
+	}
+	return true
+}
 
 func quote(s string) string { return "“" + s + "”" }
