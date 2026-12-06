@@ -70,7 +70,7 @@ func (u *UI) libraryArtist(w http.ResponseWriter, r *http.Request) {
 				if rel.Status == "missing" {
 					sec.Missing++
 				}
-				if s.Type == "album" || s.Type == "ep" {
+				if (s.Type == "album" || s.Type == "ep") && rel.Status != "upcoming" {
 					v.Total++
 					if rel.Status != "missing" {
 						v.Have++

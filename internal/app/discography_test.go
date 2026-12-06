@@ -264,3 +264,24 @@ func TestUniqueAlbumsKeepsSinglesApart(t *testing.T) {
 		t.Fatalf("unique albums: %+v", got)
 	}
 }
+
+// Albums Deezer lists before their release cannot be downloaded yet.
+func TestReleaseUpcoming(t *testing.T) {
+	now := time.Now()
+	day := func(d int) string { return now.AddDate(0, 0, d).Format(time.DateOnly) }
+	h := holdings{library: map[string]string{"x": "Rock/A/2030 - X"}, queued: map[string]bool{"2": true}}
+	for _, c := range []struct {
+		al   deezer.Album
+		want string
+	}{
+		{deezer.Album{ID: 1, Title: "Y", ReleaseDate: day(7)}, "upcoming"},
+		{deezer.Album{ID: 1, Title: "Y", ReleaseDate: day(0)}, "missing"},
+		{deezer.Album{ID: 1, Title: "Y", ReleaseDate: day(-1)}, "missing"},
+		{deezer.Album{ID: 1, Title: "Y"}, "missing"},
+		{deezer.Album{ID: 2, Title: "Y", ReleaseDate: day(7)}, "queued"},
+	} {
+		if got := h.release(c.al).Status; got != c.want {
+			t.Errorf("%+v: %s, want %s", c.al, got, c.want)
+		}
+	}
+}

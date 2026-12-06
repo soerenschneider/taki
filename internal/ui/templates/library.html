@@ -334,6 +334,7 @@
 {{else if eq .Status "downloaded"}}<a class="state-chip is-downloaded" href="/ui/albums/{{.DownloadID}}">Downloaded · review</a>
 {{else if eq .Status "queued"}}<span class="state-chip is-queued">Downloading…</span>
 {{else if eq .Status "waiting"}}<span class="state-chip is-queued" title="Starts once the Deezer ARL can download FLAC">Saved for later</span>
+{{else if eq .Status "upcoming"}}<span class="state-chip is-upcoming" title="Not released yet; Deezer cannot download it before then">Out {{.ReleaseDate}}</span>
 {{else}}<button type="button" class="fix release-download" hx-post="/ui/releases/download" hx-vals='{{json (dict "album" (printf "%d" .ID))}}'
   hx-target="closest .release-state" hx-disabled-elt="this">Download</button>{{end}}
 {{end}}

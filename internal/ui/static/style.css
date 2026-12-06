@@ -514,6 +514,7 @@ main:has(.artist-hero), main:has(.new-releases) { max-width: 1200px; }
 .state-chip.is-library { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .state-chip.is-downloaded { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .state-chip.is-queued { color: var(--muted); background: color-mix(in srgb, var(--muted) 16%, transparent); }
+.state-chip.is-upcoming { color: var(--muted); border: 1px dashed color-mix(in srgb, var(--muted) 50%, transparent); }
 .nr-head { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
 .nr-head .dl-h2 { margin-bottom: 4px; }
 .nr-status { font-size: .88rem; }

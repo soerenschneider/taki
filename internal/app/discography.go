@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/soerenschneider/taki/internal/collection"
 	"github.com/soerenschneider/taki/internal/deezer"
@@ -25,7 +26,8 @@ type Release struct {
 	deezer.Album
 	Year string `json:"year"`
 	// Status is "library", "downloaded", "queued", "waiting" (for a usable
-	// ARL) or "missing".
+	// ARL), "upcoming" (released after today, so not downloadable yet) or
+	// "missing".
 	Status string `json:"status"`
 	// LibraryPath is the library album, DownloadID the downloaded one.
 	LibraryPath string `json:"libraryPath,omitempty"`
@@ -259,8 +261,17 @@ func (h holdings) release(al deezer.Album) Release {
 		r.Status, r.DownloadID = "downloaded", id
 	case h.downloads[key] != "":
 		r.Status, r.DownloadID = "downloaded", h.downloads[key]
+	case upcoming(al.ReleaseDate, time.Now()):
+		r.Status = "upcoming"
 	}
 	return r
+}
+
+// upcoming reports whether a release date, YYYY-MM-DD, is after now's
+// day: Deezer lists albums before their release, but cannot stream them
+// yet.
+func upcoming(releaseDate string, now time.Time) bool {
+	return releaseDate > now.Format(time.DateOnly)
 }
 
 // artistRef returns the kept Deezer match of a library artist.
