@@ -19,6 +19,9 @@
   <header>
     <a href="/ui/" class="brand">taki</a>
     <nav><a href="/ui/">Downloads</a><a href="/ui/library">Library</a><a href="/ui/log">Log</a><a href="/ui/settings">Settings</a></nav>
+    {{- if logoutButton}}
+    <form method="post" action="/auth/logout" class="logout"><button class="link">Log out</button></form>
+    {{- end}}
   </header>
   {{/* Filled only while the Deezer ARL needs renewing. */}}
   <div id="arl-banner" hx-get="/ui/arl-banner" hx-trigger="load, every 5m, arl-changed from:body" hx-swap="innerHTML"></div>

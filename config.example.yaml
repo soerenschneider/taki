@@ -48,6 +48,34 @@ arlCheckInterval: 30m
 # <downloadDir>/.taki/audit.jsonl.
 # auditLog: /var/log/taki/audit.jsonl
 
+# Require a login with an OpenID Connect provider, e.g. Keycloak, for the UI
+# and the API. Without this block, taki has no login. /healthz, /readyz and
+# the metrics server stay open. API clients need a session cookie too, so
+# scripts are best kept on the loopback address or another listener.
+# oidc:
+#   # Issuer URL; for Keycloak https://<host>/realms/<realm>.
+#   issuer: https://sso.example.com/realms/home
+#   clientId: taki
+#   # A confidential client's secret, or a file holding it; neither for a
+#   # public client. TAKI_OIDC_CLIENT_SECRET overrides both.
+#   clientSecretFile: /etc/taki/oidc-secret
+#   # taki's callback as browsers reach it: <external URL><basePath>/auth/callback.
+#   # Register it as a valid redirect URI, and <external URL><basePath>/auth/logged-out
+#   # as a valid post logout redirect URI.
+#   redirectURL: https://music.example.com/taki/auth/callback
+#   # Only accounts with this role may log in. Without it, every account of
+#   # the realm can. By default, taki looks for it among Keycloak's realm
+#   # roles and the client's roles (realm_access.roles and
+#   # resource_access.<clientId>.roles, in the ID or access token).
+#   requiredRole: taki
+#   # Another claim to find the role in, as a dotted path, e.g. groups with
+#   # Keycloak's group membership mapper (and requiredRole: /music).
+#   # roleClaim: groups
+#   # Scopes requested besides openid. Default profile, email.
+#   # scopes: [profile, email]
+#   # How long a login lasts; the role is checked at each login. Default 12h.
+#   # sessionTTL: 12h
+
 # godeez is built into taki. To use a godeez binary instead, e.g. a newer
 # release with a fix, set its path; keep it close to the built-in version, as
 # taki relies on its flags and output.

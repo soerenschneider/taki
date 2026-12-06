@@ -51,6 +51,7 @@ th { color: var(--muted); font-weight: 500; width: 35%; }
 details > summary { cursor: pointer; color: var(--muted); font-size: .9rem; margin-bottom: 8px; }
 header { display: flex; gap: 20px; align-items: baseline; }
 nav { display: flex; gap: 14px; font-size: .9rem; }
+.logout { margin-left: auto; font-size: .9rem; }
 .banner { background: var(--card); border: 1px solid var(--warn); border-radius: 8px; padding: 10px 12px; }
 button.secondary { background: transparent; color: var(--err); border: 1px solid var(--err); }
 code { font-size: .85em; }

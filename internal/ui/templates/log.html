@@ -48,7 +48,7 @@
         {{end}}
         {{if not .Undoes.IsZero}}<p class="tl-line muted">Reverts the change of {{.Undoes.Format "2 Jan 15:04"}}</p>{{end}}
         {{if not .Routine}}<div class="tl-foot">
-          <p class="tl-meta muted">{{.ViaLabel}}{{with .Remote}} from {{.}}{{end}}{{with .JobID}} · job {{.}}{{end}}</p>
+          <p class="tl-meta muted">{{.ViaLabel}}{{with .User}} by {{.}}{{end}}{{with .Remote}} from {{.}}{{end}}{{with .JobID}} · job {{.}}{{end}}</p>
           {{if and .UndoAt (not .Undone)}}<button type="button" class="link tl-undo-button" hx-post="/ui/log/undo" hx-vals='{{json (dict "at" .UndoAt)}}'
             hx-target="next .tl-undo-result" hx-disabled-elt="this"
             hx-confirm="Undo “{{.Title}}”{{with .AlbumTitleOrDir}} on {{.}}{{end}}? Only possible while nothing changed the files since.">Undo</button>

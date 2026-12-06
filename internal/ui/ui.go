@@ -64,6 +64,9 @@ type UI struct {
 	// base is the path prefix taki is served under, e.g. "/taki"; empty
 	// at /. Handlers see paths without it; render adds it to the links.
 	base string
+	// LogoutButton shows a logout button in the header, when a login is
+	// required.
+	LogoutButton bool
 }
 
 // New returns the UI of a; basePath is the prefix taki is served under,
@@ -106,11 +109,10 @@ func New(a *app.App, basePath string) *UI {
 			return string(b), err
 		},
 	}
-	return &UI{
-		app:  a,
-		tmpl: template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html")),
-		base: basePath,
-	}
+	u := &UI{app: a, base: basePath}
+	funcs["logoutButton"] = func() bool { return u.LogoutButton }
+	u.tmpl = template.Must(template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html"))
+	return u
 }
 
 // Register adds the UI routes, all under /ui/, to mux.

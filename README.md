@@ -19,7 +19,7 @@ Then open http://localhost:8080/ui/ and set the Deezer ARL under Settings.
 - **Audit log**: a JSON Lines file of every download, edit and move, with old and new values. Tag edits, renames and folder moves in the library can be undone from the log page; cover changes cannot, as the old images are not kept.
 - **Metrics**: Prometheus metrics on a separate listener: errors, downloads waiting to be moved, library size and issues, new releases.
 
-The UI and API have no login. Listen on loopback and put a reverse proxy with authentication in front to reach taki from elsewhere.
+Without further configuration, the UI and API have no login: listen on loopback and put a reverse proxy with authentication in front, or configure an OpenID Connect login (see [Login](#login)).
 
 ## Requirements
 
@@ -41,10 +41,35 @@ A YAML file, `config.yaml` by default (`-config` to change it). Every option is 
 | `libraryReadOnly` | `false` | Show the library and its issues, but never change albums already in it. |
 | `musicbrainzContact` | | Email address or URL sent to MusicBrainz, as its API requires. MusicBrainz lookups are off without it. |
 | `metricsListen` | | Address of the Prometheus metrics server. Off when empty. |
+| `oidc` | | Require a login with an OpenID Connect provider, optionally with a role. See [Login](#login). |
 | `godeez` | built in | Path to a godeez binary to use instead of the built-in one. It should be the same version or close to it. |
 | `metaflac`, `flac` | looked up in `PATH` | Paths to the binaries. taki refuses to start if one is missing. |
 
 The Deezer ARL is set in the UI, with `PUT /settings/arl`, or with the `DEEZER_ARL` environment variable. One saved in the UI is stored in `<downloadDir>/.taki/arl.json`, and it is never written to the audit log.
+
+## Login
+
+With an `oidc` block in the config, taki requires a login with an OpenID Connect provider such as Keycloak, for the UI and the API alike. There are no roles within taki: whoever logs in may do everything. To keep the other accounts of the provider out, set `requiredRole`; only accounts that have it can log in.
+
+With Keycloak:
+
+1. Create an OpenID Connect client, e.g. `taki`, with client authentication on and the standard flow.
+2. Add `https://<host><basePath>/auth/callback` to its valid redirect URIs, and `https://<host><basePath>/auth/logged-out` to its valid post logout redirect URIs.
+3. Create a realm role, e.g. `taki`, or a client role on the `taki` client, and assign it to the users or a group of the users who may use taki.
+4. Configure taki:
+
+```yaml
+oidc:
+  issuer: https://sso.example.com/realms/home
+  clientId: taki
+  clientSecretFile: /etc/taki/oidc-secret
+  redirectURL: https://music.example.com/taki/auth/callback
+  requiredRole: taki
+```
+
+Keycloak puts realm and client roles into the access token by default, where taki finds them; other providers can name the claim with `roleClaim`, e.g. `groups`. The role is checked when logging in, so taking it away takes effect when the session ends (`sessionTTL`, default 12h). Sessions are kept in a signed cookie; the key is in `<downloadDir>/.taki/session.key`, and deleting it logs everyone out. The audit log records who made each change.
+
+API calls need the session cookie as well and get `401` without one; `/healthz`, `/readyz` and the metrics server need no login.
 
 ## API
 

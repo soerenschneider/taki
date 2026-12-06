@@ -25,6 +25,8 @@ type Actor struct {
 	Via string `json:"via"`
 	// Remote is the client's address; empty for background work.
 	Remote string `json:"remote,omitempty"`
+	// User is who was logged in, when a login is required.
+	User string `json:"user,omitempty"`
 }
 
 var system = Actor{Via: "system"}

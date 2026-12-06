@@ -64,6 +64,7 @@ type logEntry struct {
 	Icon      string // download, tag, image, rename, move, rules or key
 	Via       string
 	Remote    string
+	User      string
 	AlbumID   string
 	Album     string
 	AlbumLink bool // the album is still among the downloads
@@ -282,7 +283,7 @@ func (u *UI) auditLog(w http.ResponseWriter, r *http.Request) {
 // rather than failing the page.
 func logEntryOf(r audit.Record) logEntry {
 	e := logEntry{
-		Time: r.Time.Local(), Title: r.Action, Via: r.Via, Remote: remoteLabel(r.Remote),
+		Time: r.Time.Local(), Title: r.Action, Via: r.Via, Remote: remoteLabel(r.Remote), User: r.User,
 		AlbumID: r.AlbumID, Album: r.Album, JobID: r.JobID, Error: r.Error,
 	}
 	line := func(format string, args ...any) { e.Lines = append(e.Lines, fmt.Sprintf(format, args...)) }

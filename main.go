@@ -18,6 +18,7 @@ import (
 
 	"github.com/soerenschneider/taki/internal/app"
 	"github.com/soerenschneider/taki/internal/audit"
+	"github.com/soerenschneider/taki/internal/auth"
 	"github.com/soerenschneider/taki/internal/catalog"
 	"github.com/soerenschneider/taki/internal/collection"
 	"github.com/soerenschneider/taki/internal/config"
@@ -162,8 +163,37 @@ func main() {
 	if err := server.Register(mux, core, cfg.BasePath); err != nil {
 		log.Fatal(err)
 	}
-	ui.New(core, cfg.BasePath).Register(mux)
+	webUI := ui.New(core, cfg.BasePath)
 	health.Register(mux, core)
+
+	var handler http.Handler = withActor(mux)
+	if o := cfg.OIDC; o != nil {
+		key, err := auth.LoadKey(filepath.Join(cfg.DownloadDir, ".taki", "session.key"))
+		if err != nil {
+			log.Fatal(err)
+		}
+		login, err := auth.New(auth.Config{
+			Issuer: o.Issuer, ClientID: o.ClientID, ClientSecret: o.ClientSecret,
+			RedirectURL: o.RedirectURL, Scopes: o.Scopes,
+			RequiredRole: o.RequiredRole, RoleClaim: o.RoleClaim,
+			SessionTTL: o.SessionTTL, BasePath: cfg.BasePath, Key: key,
+		})
+		if err != nil {
+			log.Fatal(err)
+		}
+		login.Register(mux)
+		go login.Discover(ctx)
+		webUI.LogoutButton = true
+		handler = login.Require(handler)
+		if o.RequiredRole != "" {
+			log.Printf("login with OIDC at %s required, with the role %q", o.Issuer, o.RequiredRole)
+		} else {
+			log.Printf("login with OIDC at %s required; every account of the provider may log in", o.Issuer)
+		}
+	} else {
+		log.Print("no oidc configured; the UI and API have no login")
+	}
+	webUI.Register(mux)
 
 	// Metrics get a server of their own, so they can be reached on another
 	// port than the UI, e.g. only from the monitoring network.
@@ -191,7 +221,7 @@ func main() {
 		// Rejects cross-origin browser requests that change state, so another
 		// site cannot start downloads or edit tags through a visitor's browser.
 		// Non-browser clients such as curl send no Origin and are unaffected.
-		Handler:           underBasePath(cfg.BasePath, http.NewCrossOriginProtection().Handler(limitBody(withActor(mux))), core),
+		Handler:           underBasePath(cfg.BasePath, http.NewCrossOriginProtection().Handler(limitBody(handler)), core),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -243,10 +273,10 @@ func limitBody(next http.Handler) http.Handler {
 }
 
 // withActor attributes the request's changes in the audit log to the UI or
-// the API and the client's address.
+// the API, the client's address and the logged-in user.
 func withActor(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		actor := audit.Actor{Via: "api", Remote: r.RemoteAddr}
+		actor := audit.Actor{Via: "api", Remote: r.RemoteAddr, User: auth.UserOf(r.Context())}
 		if strings.HasPrefix(r.URL.Path, "/ui/") {
 			actor.Via = "ui"
 		}
