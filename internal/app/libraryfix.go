@@ -216,7 +216,7 @@ func (a *App) fixFolder(ctx context.Context, album catalog.Album, tracks []libra
 	for i, t := range tracks {
 		plain[i] = t.Track
 	}
-	dest, err := a.folderFor(valuesOf(plain), album.Path)
+	dest, err := a.discFolderFor(valuesOf(plain), album.Path)
 	if err != nil {
 		return FixResult{}, err
 	}
@@ -251,6 +251,18 @@ func (a *App) folderFor(v AlbumValues, current string) (string, error) {
 		return "", errorf(Conflict, "the album is where its tags put it already; rescan the library")
 	}
 	return dest, nil
+}
+
+// discFolderFor is folderFor for a folder that may be one disc of an
+// album, such as ".../2000 - Album/cd1": the disc keeps its folder inside
+// the album folder its tags put it in.
+func (a *App) discFolderFor(v AlbumValues, current string) (string, error) {
+	albumPath, disc := splitDisc(current)
+	dest, err := a.folderFor(v, albumPath)
+	if err != nil {
+		return "", err
+	}
+	return path.Join(dest, disc), nil
 }
 
 // moveLibraryFolder moves an album folder within the library and removes

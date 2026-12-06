@@ -174,6 +174,9 @@ func cardOf(a app.LibraryAlbum) albumCard {
 	if m := yearFolder.FindStringSubmatch(c.Title); m != nil {
 		c.Year, c.Title = m[1], m[2]
 	}
+	if a.Disc != "" {
+		c.Title += " (" + a.Disc + ")"
+	}
 	c.Cover = coverURL(a)
 	c.Initial, c.Hue = initialAndHue(c.Title, c.Artist)
 	return c

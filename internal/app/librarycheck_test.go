@@ -253,3 +253,45 @@ func TestAlbumArtistCheck(t *testing.T) {
 		}
 	}
 }
+
+// The discs of an album, in folders such as "cd1" inside the album folder,
+// are filed under the artist and not duplicates of each other.
+func TestCheckAlbumDiscFolders(t *testing.T) {
+	disc := func(name string) LibraryAlbum {
+		a := goodAlbum()
+		p := a.Path + "/" + name
+		for i := range a.Tracks {
+			a.Tracks[i].File = p + "/" + path.Base(a.Tracks[i].File)
+		}
+		a.Path = p
+		return checkAlbum(a, Rules{})
+	}
+	for _, name := range []string{"cd1", "CD 2", "Disc 1", "disk2", "cd_3"} {
+		la := disc(name)
+		if got := kinds(la.Issues); got != "" {
+			t.Errorf("%s: %s", name, got)
+		}
+		if la.Genre != "Electronic" || la.Artist != "Bonobo" || la.Folder != "2010 - Black Sands" || la.Disc != name {
+			t.Errorf("%s: %q %q %q %q", name, la.Genre, la.Artist, la.Folder, la.Disc)
+		}
+	}
+	if got := kinds(disc("extras").Issues); !strings.Contains(got, "layout") {
+		t.Errorf("a non-disc subfolder is not flagged: %q", got)
+	}
+	if got := kinds(checkAcross([]LibraryAlbum{disc("cd1"), disc("cd2")})); got != "" {
+		t.Errorf("discs reported across albums: %s", got)
+	}
+}
+
+func TestSplitDisc(t *testing.T) {
+	for p, want := range map[string][2]string{
+		"Rock/A/2000 - B/cd1":   {"Rock/A/2000 - B", "cd1"},
+		"Rock/A/2000 - B":       {"Rock/A/2000 - B", ""},
+		"cd1":                   {"cd1", ""},
+		"Rock/A/2000 - B/Bonus": {"Rock/A/2000 - B/Bonus", ""},
+	} {
+		if a, d := splitDisc(p); a != want[0] || d != want[1] {
+			t.Errorf("splitDisc(%q) = %q, %q", p, a, d)
+		}
+	}
+}

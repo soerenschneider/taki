@@ -87,11 +87,12 @@ func tagChoice(label, albumPath string, tags map[string]string) Choice {
 type LibraryAlbum struct {
 	catalog.Album
 	// Genre, Artist and Folder are the parts of the path when the album is
-	// at <genre>/<artist>/<folder>.
-	Genre, Artist, Folder string
-	Values                AlbumValues
-	Duration              time.Duration
-	Issues                []LibraryIssue
+	// at <genre>/<artist>/<folder>, or at <genre>/<artist>/<folder>/<disc>
+	// for a disc of an album, such as "cd1"; Disc is then that folder.
+	Genre, Artist, Folder, Disc string
+	Values                      AlbumValues
+	Duration                    time.Duration
+	Issues                      []LibraryIssue
 	// Renames are the file renames FixNames would make.
 	Renames []Rename
 	// MoveTo is where FixFolder would move the album.
@@ -196,7 +197,7 @@ func (a *App) offerFolderFix(la *LibraryAlbum) {
 	if i < 0 || slices.ContainsFunc(la.Issues, func(is LibraryIssue) bool { return is.Kind == "unreadable" }) || len(la.Values.Tracks) == 0 {
 		return
 	}
-	dest, err := a.folderFor(la.Values, la.Path)
+	dest, err := a.discFolderFor(la.Values, la.Path)
 	if err != nil {
 		return
 	}
@@ -241,6 +242,21 @@ func (a *App) LibraryCover(albumPath, id string) (mime string, data []byte, err 
 
 var albumFolderPattern = regexp.MustCompile(`^([0-9]{4}) - (.+)$`)
 
+// discFolderPattern matches the folder of one disc of an album, such as
+// "cd1", "CD 2" or "Disc 1".
+var discFolderPattern = regexp.MustCompile(`(?i)^(cd|dis[ck])[ _-]?[0-9]+$`)
+
+// splitDisc splits the path of a disc folder, such as
+// "Rock/Artist/2000 - Album/cd1", into the album folder and the disc
+// folder. Other paths are returned as they are, with no disc.
+func splitDisc(p string) (album, disc string) {
+	dir, last := path.Split(p)
+	if dir != "" && discFolderPattern.MatchString(last) {
+		return strings.TrimSuffix(dir, "/"), last
+	}
+	return p, ""
+}
+
 // checkAlbum runs the per-album checks, the same rules a move into the
 // library follows.
 func checkAlbum(album catalog.Album, rules Rules) LibraryAlbum {
@@ -249,14 +265,16 @@ func checkAlbum(album catalog.Album, rules Rules) LibraryAlbum {
 		la.Issues = append(la.Issues, LibraryIssue{Kind: kind, Message: fmt.Sprintf(format, args...)})
 	}
 
-	parts := strings.Split(album.Path, "/")
+	albumPath, disc := splitDisc(album.Path)
+	parts := strings.Split(albumPath, "/")
 	if len(parts) == 3 {
+		la.Disc = disc
 		la.Genre, la.Artist, la.Folder = parts[0], parts[1], parts[2]
 		if !albumFolderPattern.MatchString(la.Folder) {
 			issue("layout", "The folder name is not “<year> - <album>”")
 		}
 	} else {
-		issue("layout", "Not at <genre>/<artist>/<year> - <album>, but %d folder(s) deep", len(parts))
+		issue("layout", "Not at <genre>/<artist>/<year> - <album>, but %d folder(s) deep", len(strings.Split(album.Path, "/")))
 	}
 
 	var tracks []Track
@@ -513,7 +531,9 @@ func checkAcross(albums []LibraryAlbum) []LibraryIssue {
 		if m := albumFolderPattern.FindStringSubmatch(a.Folder); m != nil {
 			title = m[2]
 		}
-		group(collection.Key(a.Artist)+"\x00"+collection.Key(title), a.Path, a.Path, albumsByKey, &albumOrder)
+		// The discs of an album are one album, not duplicates.
+		dir, _ := splitDisc(a.Path)
+		group(collection.Key(a.Artist)+"\x00"+collection.Key(title), dir, a.Path, albumsByKey, &albumOrder)
 	}
 
 	spelled := func(label, kind string, groups map[string]*spellings, order []string) {
@@ -550,7 +570,11 @@ func checkAcross(albums []LibraryAlbum) []LibraryIssue {
 
 	for _, key := range albumOrder {
 		if g := albumsByKey[key]; len(g.names) > 1 {
-			out = append(out, LibraryIssue{Kind: "duplicate", Message: fmt.Sprintf("The same album may be in the library %d times", len(g.names)), Albums: g.names})
+			var all []string
+			for _, n := range g.names {
+				all = append(all, g.albums[n]...)
+			}
+			out = append(out, LibraryIssue{Kind: "duplicate", Message: fmt.Sprintf("The same album may be in the library %d times", len(g.names)), Albums: all})
 		}
 	}
 	return out
