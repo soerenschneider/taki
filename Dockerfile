@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
 # Build taki, which includes godeez, as a static binary. Keep in sync with the
 # toolchain in go.mod, otherwise the build downloads that toolchain. The build
@@ -17,7 +17,7 @@ RUN GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" make compile VERSION="${VERSION}" 
 
 # The runtime: taki, flac and metaflac, and nothing to log in
 # with. Downloads and the library are volumes; everything else is read-only.
-FROM alpine:3.24.3
+FROM alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
 RUN apk add --no-cache ca-certificates flac tzdata \
  && addgroup -S -g 1000 taki \
  && adduser -S -D -H -u 1000 -G taki -h /nonexistent -s /sbin/nologin taki
