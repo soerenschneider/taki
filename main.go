@@ -166,7 +166,7 @@ func main() {
 	webUI := ui.New(core, cfg.BasePath)
 	health.Register(mux, core)
 
-	var handler http.Handler = withActor(mux)
+	var handler = withActor(mux)
 	if o := cfg.OIDC; o != nil {
 		key, err := auth.LoadKey(filepath.Join(cfg.DownloadDir, ".taki", "session.key"))
 		if err != nil {
