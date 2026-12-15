@@ -135,7 +135,9 @@ func get(t *testing.T, c *http.Client, u string) (int, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 	b, err := io.ReadAll(resp.Body)
 	if err != nil {
 		t.Fatal(err)
@@ -215,7 +217,9 @@ func TestRequire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 	if loc := resp.Header.Get("Location"); resp.StatusCode != http.StatusFound || loc != "/taki/auth/login?next="+url.QueryEscape("/taki/ui/log?page=2") {
 		t.Errorf("page: %d to %q", resp.StatusCode, loc)
 	}
@@ -227,7 +231,9 @@ func TestRequire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 	if hx := resp.Header.Get("HX-Redirect"); resp.StatusCode != http.StatusUnauthorized || hx != "/taki/auth/login?next="+url.QueryEscape("/taki/ui/library") {
 		t.Errorf("htmx: %d to %q", resp.StatusCode, hx)
 	}
@@ -260,7 +266,9 @@ func TestLogout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 	loc, _ := url.Parse(resp.Header.Get("Location"))
 	if !strings.HasPrefix(loc.String(), idp.URL+"/logout?") || loc.Query().Get("post_logout_redirect_uri") != srv.URL+"/taki/auth/logged-out" {
 		t.Errorf("logout redirects to %s", loc)

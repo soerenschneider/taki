@@ -42,6 +42,13 @@ func (v jobView) Started() time.Time {
 }
 
 func (u *UI) jobView(ctx context.Context, j app.Job) jobView {
+	return u.jobViewWith(ctx, j, nil)
+}
+
+// jobViewWith is jobView with the downloaded albums' cards at hand, keyed
+// by album ID, so a page that shows both reads each album once. With nil
+// arts the album is looked up.
+func (u *UI) jobViewWith(ctx context.Context, j app.Job, arts map[string]downloadArt) jobView {
 	// The job's own names, from Deezer or its folder, until the album is
 	// in the downloads; then the folder and the tracks' cover.
 	v := jobView{Job: j, Art: downloadArt{ID: j.AlbumID, Title: j.Title, Artist: j.Artist, Cover: j.Cover}}
@@ -57,8 +64,14 @@ func (u *UI) jobView(ctx context.Context, j app.Job) jobView {
 	_, v.Art.Hue = initialAndHue(j.AlbumID, "")
 	v.Art.Initial = "♪"
 	if j.Status == app.Succeeded {
-		if album, err := u.app.Album(j.AlbumID); err == nil {
-			art := u.downloadArt(ctx, album)
+		art, ok := arts[j.AlbumID]
+		if arts == nil {
+			album, err := u.app.Album(j.AlbumID)
+			if ok = err == nil; ok {
+				art = u.downloadArt(ctx, album)
+			}
+		}
+		if ok {
 			if art.Cover == "" {
 				art.Cover = v.Art.Cover
 			}
@@ -75,13 +88,13 @@ func (u *UI) jobView(ctx context.Context, j app.Job) jobView {
 
 // downloadArt describes a downloaded album, with the cover most of its
 // tracks carry.
-func (u *UI) downloadArt(ctx context.Context, album app.Album) downloadArt {
+func (u *UI) downloadArt(_ context.Context, album app.Album) downloadArt {
 	a := downloadArt{ID: album.ID, Dir: album.Dir, Title: album.Dir}
 	if artist, title, ok := strings.Cut(album.Dir, " - "); ok {
 		a.Artist, a.Title = artist, title
 	}
-	if covers, _, err := u.app.Covers(ctx, album.ID); err == nil && len(covers) > 0 {
-		a.Cover = "/albums/" + album.ID + "/covers/" + covers[0].ID
+	if id, err := u.app.AlbumCoverID(album.ID); err == nil && id != "" {
+		a.Cover = "/albums/" + album.ID + "/covers/" + id
 	}
 	a.Initial, a.Hue = initialAndHue(a.Title, a.Artist)
 	return a
