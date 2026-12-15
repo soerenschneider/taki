@@ -17,7 +17,7 @@ RUN GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" make compile VERSION="${VERSION}" 
 
 # The runtime: taki, flac and metaflac, and nothing to log in
 # with. Downloads and the library are volumes; everything else is read-only.
-FROM alpine:3.24.3
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 RUN apk add --no-cache ca-certificates flac tzdata \
  && addgroup -S -g 1000 taki \
  && adduser -S -D -H -u 1000 -G taki -h /nonexistent -s /sbin/nologin taki
