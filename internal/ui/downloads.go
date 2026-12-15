@@ -42,6 +42,13 @@ func (v jobView) Started() time.Time {
 }
 
 func (u *UI) jobView(ctx context.Context, j app.Job) jobView {
+	return u.jobViewWith(ctx, j, nil)
+}
+
+// jobViewWith is jobView with the downloaded albums' cards at hand, keyed
+// by album ID, so a page that shows both reads each album once. With nil
+// arts the album is looked up.
+func (u *UI) jobViewWith(ctx context.Context, j app.Job, arts map[string]downloadArt) jobView {
 	// The job's own names, from Deezer or its folder, until the album is
 	// in the downloads; then the folder and the tracks' cover.
 	v := jobView{Job: j, Art: downloadArt{ID: j.AlbumID, Title: j.Title, Artist: j.Artist, Cover: j.Cover}}
@@ -57,8 +64,14 @@ func (u *UI) jobView(ctx context.Context, j app.Job) jobView {
 	_, v.Art.Hue = initialAndHue(j.AlbumID, "")
 	v.Art.Initial = "♪"
 	if j.Status == app.Succeeded {
-		if album, err := u.app.Album(j.AlbumID); err == nil {
-			art := u.downloadArt(ctx, album)
+		art, ok := arts[j.AlbumID]
+		if arts == nil {
+			album, err := u.app.Album(j.AlbumID)
+			if ok = err == nil; ok {
+				art = u.downloadArt(ctx, album)
+			}
+		}
+		if ok {
 			if art.Cover == "" {
 				art.Cover = v.Art.Cover
 			}

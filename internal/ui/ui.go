@@ -170,13 +170,18 @@ func (u *UI) Register(mux *http.ServeMux) {
 }
 
 func (u *UI) index(w http.ResponseWriter, r *http.Request) {
+	albums := u.albumArts(r.Context())
+	arts := make(map[string]downloadArt, len(albums))
+	for _, a := range albums {
+		arts[a.ID] = a
+	}
 	var jobs []jobView
 	for _, j := range u.app.Jobs() {
-		jobs = append(jobs, u.jobView(r.Context(), j))
+		jobs = append(jobs, u.jobViewWith(r.Context(), j, arts))
 	}
 	u.render(w, http.StatusOK, "index", map[string]any{
 		"Jobs":       jobs,
-		"Albums":     u.albumArts(r.Context()),
+		"Albums":     albums,
 		"Releases":   u.app.NewReleases(),
 		"Defaults":   u.app.DownloadDefaults(),
 		"ARL":        u.app.ARLStatus(),
