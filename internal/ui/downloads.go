@@ -75,13 +75,13 @@ func (u *UI) jobView(ctx context.Context, j app.Job) jobView {
 
 // downloadArt describes a downloaded album, with the cover most of its
 // tracks carry.
-func (u *UI) downloadArt(ctx context.Context, album app.Album) downloadArt {
+func (u *UI) downloadArt(_ context.Context, album app.Album) downloadArt {
 	a := downloadArt{ID: album.ID, Dir: album.Dir, Title: album.Dir}
 	if artist, title, ok := strings.Cut(album.Dir, " - "); ok {
 		a.Artist, a.Title = artist, title
 	}
-	if covers, _, err := u.app.Covers(ctx, album.ID); err == nil && len(covers) > 0 {
-		a.Cover = "/albums/" + album.ID + "/covers/" + covers[0].ID
+	if id, err := u.app.AlbumCoverID(album.ID); err == nil && id != "" {
+		a.Cover = "/albums/" + album.ID + "/covers/" + id
 	}
 	a.Initial, a.Hue = initialAndHue(a.Title, a.Artist)
 	return a

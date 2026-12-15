@@ -83,14 +83,40 @@ func (a *App) trackPath(t Track) string {
 	return a.library.Path(t.File)
 }
 
+// AlbumCoverID returns the ID of the front cover most of the album's tracks
+// carry, or "" when none has one. Unlike Covers it reads no tags, so it is
+// cheap enough for a list of albums.
+func (a *App) AlbumCoverID(albumID string) (string, error) {
+	files, err := a.flacFiles(albumID)
+	if err != nil {
+		return "", err
+	}
+	best, counts := "", map[string]int{}
+	for _, f := range files {
+		p, err := flac.FrontCover(f)
+		if err != nil {
+			return "", err
+		}
+		if p == nil {
+			continue
+		}
+		id := coverID(p.Data)
+		counts[id]++
+		if counts[id] > counts[best] {
+			best = id
+		}
+	}
+	return best, nil
+}
+
 // CoverImage returns the image data of one of the album's covers.
 func (a *App) CoverImage(ctx context.Context, albumID, id string) (mime string, data []byte, err error) {
-	tracks, err := a.Tracks(ctx, albumID)
+	files, err := a.flacFiles(albumID)
 	if err != nil {
 		return "", nil, err
 	}
-	for _, t := range tracks {
-		p, err := flac.FrontCover(a.trackPath(t))
+	for _, f := range files {
+		p, err := flac.FrontCover(f)
 		if err != nil {
 			return "", nil, err
 		}

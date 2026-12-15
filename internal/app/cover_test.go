@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/binary"
 	"os"
 	"path/filepath"
@@ -119,5 +120,32 @@ func TestSaveCoverFileReplacesOtherType(t *testing.T) {
 	}
 	if name, _, err := a.saveCoverFile("A", []byte("GIF89a")); err != nil || name != "" {
 		t.Fatalf("saved an image that is neither JPEG nor PNG: %q %v", name, err)
+	}
+}
+
+func TestAlbumCoverID(t *testing.T) {
+	a, folder := coverApp(t)
+	if err := a.library.Record("1", "A"); err != nil {
+		t.Fatal(err)
+	}
+	writeFLAC(t, filepath.Join(folder, "01.flac"), pngData)
+	writeFLAC(t, filepath.Join(folder, "02.flac"), jpegData)
+	writeFLAC(t, filepath.Join(folder, "03.flac"), jpegData)
+	writeFLAC(t, filepath.Join(folder, "04.flac"), nil)
+
+	// The cover most tracks carry, though another comes first.
+	if id, err := a.AlbumCoverID("1"); err != nil || id != coverID(jpegData) {
+		t.Fatalf("got %q %v, want the JPEG's", id, err)
+	}
+	// It names an image CoverImage serves.
+	if _, data, err := a.CoverImage(context.Background(), "1", coverID(jpegData)); err != nil || string(data) != string(jpegData) {
+		t.Fatalf("got %q %v", data, err)
+	}
+
+	for _, f := range []string{"01.flac", "02.flac", "03.flac"} {
+		writeFLAC(t, filepath.Join(folder, f), nil)
+	}
+	if id, err := a.AlbumCoverID("1"); err != nil || id != "" {
+		t.Fatalf("got %q %v for an album without covers", id, err)
 	}
 }
