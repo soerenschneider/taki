@@ -431,6 +431,12 @@ main:has(.dl-box) { max-width: 1000px; }
 .job-output summary { margin: 0; font-size: .82rem; }
 .job-output .error { font-size: .85rem; }
 .job-actions { align-self: center; }
+/* Downloads still to come stand apart from finished ones. */
+.jobs-upcoming { margin-top: 30px; padding: 4px 14px 14px; border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.jobs-upcoming .dl-h2 { margin-top: 12px; }
+.jobs-upcoming .job-card { border-style: dashed; }
+.jobs-older { margin: 10px 0 0; }
 a.button { display: inline-block; padding: 7px 14px; border-radius: 6px; font-weight: 600; font-size: .9rem; text-decoration: none; color: #fff; background: var(--accent); white-space: nowrap; }
 a.button:hover { filter: brightness(1.08); }
 @media (max-width: 540px) {

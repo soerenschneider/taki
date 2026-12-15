@@ -337,6 +337,8 @@ func logEntryOf(r audit.Record) logEntry {
 		}
 	case "download.cancelled":
 		e.Title = "Download removed before it started"
+	case "download.dismissed":
+		e.Title = "Failed download dismissed"
 	case "download.finished":
 		e.Title = "Download finished"
 		if r.Error != "" {

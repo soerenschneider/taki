@@ -8,8 +8,8 @@
 {{end}}
 
 <section class="dl-box">
-  <form hx-post="/ui/downloads" hx-target="#jobs" hx-swap="afterbegin" hx-indicator="#dl-searching"
-        hx-on:download-queued="this.reset(); document.querySelector('#jobs .empty')?.remove(); document.querySelector('#dl-search').replaceChildren()">
+  <form hx-post="/ui/downloads" hx-target="#jobs" hx-swap="outerHTML" hx-indicator="#dl-searching"
+        hx-on:download-queued="this.reset(); document.querySelector('#dl-search').replaceChildren()">
     <label for="album-input">Search Deezer, or paste an album link or ID</label>
     <div class="dl-input">
       <input id="album-input" name="album" required autocomplete="off" placeholder="e.g. Gojira Magma, or https://www.deezer.com/album/302127" data-download-input>
@@ -28,10 +28,7 @@
 
 {{template "new-releases" .Releases}}
 
-<section>
-  <h2 class="dl-h2">Jobs</h2>
-  {{template "jobs" .Jobs}}
-</section>
+{{template "jobs" .Jobs}}
 
 {{template "albums" .Albums}}
 {{template "foot"}}{{end}}
@@ -66,8 +63,19 @@
 {{end}}
 
 {{define "jobs"}}
-<div id="jobs" class="jobs" hx-get="/ui/jobs" hx-trigger="job-queued from:body" hx-swap="outerHTML">
-  {{range .}}{{template "job" .}}{{else}}<p class="empty">No downloads yet.</p>{{end}}
+<div id="jobs" hx-get="/ui/jobs" hx-trigger="job-queued from:body, jobs-changed from:body" hx-swap="outerHTML">
+  {{with .Upcoming}}
+  <section class="jobs-upcoming">
+    <h2 class="dl-h2">Up next <span class="muted">{{len .}}</span></h2>
+    <div class="jobs">{{range .}}{{template "job" .}}{{end}}</div>
+  </section>
+  {{end}}
+  <section class="jobs-recent">
+    <h2 class="dl-h2">Recent downloads</h2>
+    {{if .Recent}}<div class="jobs">{{range .Recent}}{{template "job" .}}{{end}}</div>
+    {{else if not .Upcoming}}<p class="empty">No downloads in the last 7 days.</p>{{end}}
+    {{with .Older}}<p class="hint jobs-older">{{plural . "older download"}} in the <a href="/ui/log?kind=downloads">log</a>.</p>{{end}}
+  </section>
 </div>
 {{end}}
 
@@ -100,7 +108,7 @@
 {{end}}
 
 {{define "job-created"}}
-{{template "job" .}}
+{{template "jobs" .}}
 <div id="download-error" hx-swap-oob="innerHTML"></div>
 {{end}}
 
@@ -127,6 +135,10 @@
   </div>
   {{if or (eq .Status "waiting") (eq .Status "queued")}}
   <div class="job-actions"><button type="button" class="link" hx-delete="/ui/jobs/{{.ID}}" hx-target="closest .job-card" hx-swap="outerHTML">Remove</button></div>
+  {{else if eq .Status "failed"}}
+  <div class="job-actions"><button type="button" class="link" hx-post="/ui/jobs/{{.ID}}/dismiss" hx-target="#jobs" hx-swap="outerHTML"
+    title="Hide this failed download; the log keeps it">Dismiss</button>
+    <a class="muted job-history" href="/ui/log?album={{.AlbumID}}">History</a></div>
   {{else if eq .Status "succeeded"}}
   <div class="job-actions">{{if .Gone}}{{with .MovedTo}}<a class="button secondary-button" href="/ui/library/album?path={{.}}">In library ›</a>{{end}}
     <a class="muted job-history" href="/ui/log?album={{.AlbumID}}">History</a>{{else}}<a class="button" href="/ui/albums/{{.AlbumID}}">Review &amp; move</a>{{end}}</div>
