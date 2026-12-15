@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/soerenschneider/taki/internal/app"
 	"github.com/soerenschneider/taki/internal/collection"
@@ -107,11 +108,7 @@ func (u *UI) downloadRelease(w http.ResponseWriter, r *http.Request) {
 // jobs renders the job list, refreshed when a download is queued from
 // elsewhere on the page.
 func (u *UI) jobs(w http.ResponseWriter, r *http.Request) {
-	var jobs []jobView
-	for _, j := range u.app.Jobs() {
-		jobs = append(jobs, u.jobView(r.Context(), j))
-	}
-	u.render(w, http.StatusOK, "jobs", jobs)
+	u.render(w, http.StatusOK, "jobs", u.jobList(r.Context(), nil, time.Now()))
 }
 
 // newReleases renders the new releases section; it polls while a check

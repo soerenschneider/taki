@@ -4,6 +4,7 @@ import (
 	"context"
 	"hash/fnv"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -84,6 +85,57 @@ func (u *UI) jobViewWith(ctx context.Context, j app.Job, arts map[string]downloa
 		v.Problem = jobProblem(j)
 	}
 	return v
+}
+
+// recentDownloads is how long a finished download stays on the downloads
+// page. The log keeps it for good.
+const recentDownloads = 7 * 24 * time.Hour
+
+// jobList is the downloads page's jobs: those still to come apart from
+// those done.
+type jobList struct {
+	// Upcoming are running, queued, then saved for later, in the order
+	// they start.
+	Upcoming []jobView
+	// Recent are finished, newest first, without downloads that finished
+	// longer than recentDownloads ago; Older counts those.
+	Recent []jobView
+	Older  int
+}
+
+// jobList sorts the jobs as of now; see jobViewWith for arts.
+func (u *UI) jobList(ctx context.Context, arts map[string]downloadArt, now time.Time) jobList {
+	upcoming, recent, older := groupJobs(u.app.Jobs(), now)
+	l := jobList{Older: older}
+	for _, j := range upcoming {
+		l.Upcoming = append(l.Upcoming, u.jobViewWith(ctx, j, arts))
+	}
+	for _, j := range recent {
+		l.Recent = append(l.Recent, u.jobViewWith(ctx, j, arts))
+	}
+	return l
+}
+
+// groupJobs splits jobs, newest first, as jobList shows them.
+func groupJobs(jobs []app.Job, now time.Time) (upcoming, recent []app.Job, older int) {
+	for _, j := range jobs {
+		switch {
+		case !j.Done():
+			upcoming = append(upcoming, j)
+		case j.Status == app.Succeeded && j.FinishedAt != nil && now.Sub(*j.FinishedAt) > recentDownloads:
+			older++
+		default:
+			recent = append(recent, j)
+		}
+	}
+	rank := map[app.JobStatus]int{app.Running: 0, app.Queued: 1, app.Waiting: 2}
+	slices.SortStableFunc(upcoming, func(x, y app.Job) int {
+		if r := rank[x.Status] - rank[y.Status]; r != 0 {
+			return r
+		}
+		return x.CreatedAt.Compare(y.CreatedAt)
+	})
+	return upcoming, recent, older
 }
 
 // downloadArt describes a downloaded album, with the cover most of its

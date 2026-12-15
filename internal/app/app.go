@@ -348,6 +348,27 @@ func (a *App) CancelJob(ctx context.Context, id string) error {
 	return nil
 }
 
+// DismissJob removes a failed job from the jobs. The audit log keeps its
+// failure, and the album can be downloaded again.
+func (a *App) DismissJob(ctx context.Context, id string) error {
+	a.mu.Lock()
+	job, ok := a.jobs[id]
+	if !ok {
+		a.mu.Unlock()
+		return errorf(NotFound, "job not found")
+	}
+	if job.Status != Failed {
+		a.mu.Unlock()
+		return errorf(Conflict, "only a failed job can be dismissed")
+	}
+	delete(a.jobs, id)
+	albumID := job.AlbumID
+	a.mu.Unlock()
+	a.saveJobs()
+	a.record(ctx, audit.Event{Action: "download.dismissed", AlbumID: albumID, JobID: id}, nil)
+	return nil
+}
+
 // startWaiting queues the waiting jobs, oldest first, once downloads need
 // not wait any longer. Jobs the full queue has no room for keep waiting.
 func (a *App) startWaiting() {

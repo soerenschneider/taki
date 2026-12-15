@@ -125,6 +125,7 @@ func (u *UI) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /ui/downloads", u.download)
 	mux.HandleFunc("GET /ui/jobs/{id}", u.job)
 	mux.HandleFunc("DELETE /ui/jobs/{id}", u.cancelJob)
+	mux.HandleFunc("POST /ui/jobs/{id}/dismiss", u.dismissJob)
 	mux.HandleFunc("GET /ui/albums", u.albums)
 	mux.HandleFunc("GET /ui/albums/{id}", u.album)
 	mux.HandleFunc("PATCH /ui/albums/{id}/metadata", u.updateMetadata)
@@ -175,12 +176,8 @@ func (u *UI) index(w http.ResponseWriter, r *http.Request) {
 	for _, a := range albums {
 		arts[a.ID] = a
 	}
-	var jobs []jobView
-	for _, j := range u.app.Jobs() {
-		jobs = append(jobs, u.jobViewWith(r.Context(), j, arts))
-	}
 	u.render(w, http.StatusOK, "index", map[string]any{
-		"Jobs":       jobs,
+		"Jobs":       u.jobList(r.Context(), arts, time.Now()),
 		"Albums":     albums,
 		"Releases":   u.app.NewReleases(),
 		"Defaults":   u.app.DownloadDefaults(),
@@ -209,7 +206,7 @@ func (u *UI) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	job, err := u.app.Download(r.Context(), album, app.DownloadOptions{
+	_, err := u.app.Download(r.Context(), album, app.DownloadOptions{
 		BPM:   r.FormValue("bpm") != "",
 		Genre: r.FormValue("genre") != "",
 	})
@@ -217,8 +214,11 @@ func (u *UI) download(w http.ResponseWriter, r *http.Request) {
 		u.fail(w, err, "#download-error")
 		return
 	}
+	// The whole list, so the job takes its place in the queue.
 	w.Header().Set("HX-Trigger", "download-queued") // clears the form
-	u.render(w, http.StatusOK, "job-created", u.jobView(r.Context(), job))
+	w.Header().Set("HX-Retarget", "#jobs")
+	w.Header().Set("HX-Reswap", "outerHTML")
+	u.render(w, http.StatusOK, "job-created", u.jobList(r.Context(), nil, time.Now()))
 }
 
 // job renders a job for polling. The fragment of a finished job carries no
@@ -229,8 +229,12 @@ func (u *UI) job(w http.ResponseWriter, r *http.Request) {
 		u.fail(w, err, "")
 		return
 	}
-	if job.Status == app.Succeeded {
-		w.Header().Set("HX-Trigger", "albums-changed")
+	// A finished job moves from the upcoming jobs to the recent ones.
+	switch job.Status {
+	case app.Succeeded:
+		w.Header().Set("HX-Trigger", "albums-changed, jobs-changed")
+	case app.Failed:
+		w.Header().Set("HX-Trigger", "jobs-changed")
 	}
 	u.render(w, http.StatusOK, "job", u.jobView(r.Context(), job))
 }
@@ -243,6 +247,16 @@ func (u *UI) cancelJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusOK)
+}
+
+// dismissJob removes a failed job and answers with the job list, which
+// may be empty now.
+func (u *UI) dismissJob(w http.ResponseWriter, r *http.Request) {
+	if err := u.app.DismissJob(r.Context(), r.PathValue("id")); err != nil {
+		u.fail(w, err, "")
+		return
+	}
+	u.render(w, http.StatusOK, "jobs", u.jobList(r.Context(), nil, time.Now()))
 }
 
 func (u *UI) albums(w http.ResponseWriter, r *http.Request) {

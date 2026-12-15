@@ -221,3 +221,26 @@ func TestCancelJob(t *testing.T) {
 		t.Fatalf("cancelling an unknown job: %v", err)
 	}
 }
+
+func TestDismissJob(t *testing.T) {
+	ctx := context.Background()
+	a, _ := arlApp(t, "env-arl")
+	a.jobs["failed"] = &Job{ID: "failed", AlbumID: "1", Status: Failed}
+	a.jobs["done"] = &Job{ID: "done", AlbumID: "2", Status: Succeeded}
+	a.jobs["queued"] = &Job{ID: "queued", AlbumID: "3", Status: Queued}
+
+	if err := a.DismissJob(ctx, "failed"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Job("failed"); KindOf(err) != NotFound {
+		t.Fatalf("dismissed job still there: %v", err)
+	}
+	for _, id := range []string{"done", "queued"} {
+		if err := a.DismissJob(ctx, id); KindOf(err) != Conflict {
+			t.Fatalf("dismissing job %s: %v", id, err)
+		}
+	}
+	if err := a.DismissJob(ctx, "nope"); KindOf(err) != NotFound {
+		t.Fatalf("dismissing an unknown job: %v", err)
+	}
+}
