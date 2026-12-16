@@ -12,7 +12,7 @@ require (
 	github.com/go-jose/go-jose/v4 v4.1.6
 	github.com/mathismqn/godeez v1.5.1
 	github.com/oapi-codegen/nethttp-middleware v1.3.1
-	github.com/oapi-codegen/runtime v1.9.1
+	github.com/oapi-codegen/runtime v1.10.0
 	github.com/prometheus/client_golang v1.25.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/text v0.44.0
